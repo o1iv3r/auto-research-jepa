@@ -1,0 +1,269 @@
+"""Fast checks of the fixed parts and the loop. No dataset, no Claude account needed."""
+
+import json
+import stat
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import agents
+import loop
+import prepare
+import train
+
+CPU = torch.device("cpu")
+TRAIN_PY = (ROOT / "train.py").read_text()
+
+
+def fake_images(n):
+    return torch.randint(0, 256, (n, 3, 32, 32), dtype=torch.uint8)
+
+
+# --- fixed parts ------------------------------------------------------------
+
+
+def test_views_have_documented_shapes():
+    task = prepare.Task(fake_images(40), CPU, 10)
+    views = task.views(16, num_global=2, num_local=3)
+    assert [tuple(v.shape) for v in views] == [(16, 3, 32, 32)] * 2 + [(16, 3, 16, 16)] * 3
+    assert all(torch.isfinite(v).all() for v in views)
+
+
+def test_every_image_is_seen_once_per_epoch():
+    images = torch.arange(20, dtype=torch.uint8).view(20, 1, 1, 1).expand(20, 3, 32, 32)
+    task = prepare.Task(images, CPU, 10)
+    seen = torch.cat([task._next(5)[:, 0, 0, 0] for _ in range(4)])
+    assert sorted(seen.tolist()) == list(range(20))
+
+
+def test_clock_is_paused_during_report(monkeypatch):
+    now = [0.0]
+    monkeypatch.setattr(prepare.time, "perf_counter", lambda: now[0])
+
+    def slow_probe(*_):
+        now[0] += 100
+
+    task = prepare.Task(fake_images(4), CPU, 10, slow_probe)
+    task.start_clock()
+    now[0] += 4
+    task.report(None, 0.0)
+    assert task.elapsed() == 4 and not task.done()
+
+
+class Mean(torch.nn.Module):
+    def forward(self, x):
+        return x.mean((2, 3))
+
+
+def test_probe_solves_a_separable_problem_and_is_deterministic():
+    y = torch.arange(400) % 10
+    x = (y * 25).to(torch.uint8).view(-1, 1, 1, 1).expand(400, 3, 32, 32).clone()
+    x[:, 1] = torch.where((y % 2 == 0).view(-1, 1, 1), 200, 20).to(torch.uint8)
+    x[:, 2] = (torch.sin(y * 1.0) * 100 + 120).to(torch.uint8).view(-1, 1, 1)
+    first = prepare.linear_probe(Mean(), (x, y), (x, y))
+    assert first > 0.8
+    assert prepare.linear_probe(Mean(), (x, y), (x, y)) == first
+
+
+@pytest.mark.parametrize("bad", [lambda x: x, lambda x: x.flatten(1), lambda x: x.mean((2, 3)) * float("nan")])
+def test_probe_rejects_bad_features(bad):
+    encoder = torch.nn.Identity()
+    encoder.forward = bad
+    with pytest.raises(ValueError):
+        prepare.linear_probe(encoder, (fake_images(4), torch.arange(4)), (fake_images(4), torch.arange(4)))
+
+
+def test_sigreg_prefers_a_gaussian():
+    torch.manual_seed(0)
+    gauss = torch.randn(1, 2048, 16)
+    assert train.sigreg(gauss) < 0.1 * train.sigreg(torch.zeros_like(gauss))
+    assert train.sigreg(gauss) < 0.1 * train.sigreg(gauss * 0.3)
+
+
+# --- rules for candidates ---------------------------------------------------
+
+
+def test_baseline_passes_the_rules():
+    assert loop.check_code(TRAIN_PY) is None
+
+
+@pytest.mark.parametrize("line", [
+    "import prepare", "import os", "from pathlib import Path", "import torchvision",
+    "x = open('labels')", "x = torch.load('w.pt')", "x = np.load('train.npz')",
+    "def f(task): return task._images", "def f(",
+])
+def test_shortcuts_are_rejected(line):
+    assert loop.check_code(TRAIN_PY + "\n" + line + "\n")
+
+
+# --- decision rule ----------------------------------------------------------
+
+
+@pytest.fixture
+def make_loop(tmp_path, monkeypatch):
+    monkeypatch.setattr(loop, "ROOT", tmp_path)
+    for name in ("train.py", "prepare.py", "run.py", "program.md"):
+        (tmp_path / name).write_text((ROOT / name).read_text())
+
+    def build(scores, proposals):
+        """scores: {code marker: [score per seed or None]}; proposals: list of code strings."""
+        args = SimpleNamespace(
+            tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
+            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="",
+        )
+        queue = iter(proposals)
+        monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))
+        lp = loop.Loop(args)
+
+        def experiment(exp_dir, seed):
+            code = (exp_dir / "train.py").read_text()
+            marker = code.rsplit("# ", 1)[-1].strip() if code != TRAIN_PY else "base"
+            acc = scores[marker][seed]
+            return None if acc is None else {
+                "val_acc": acc, "train_loss": 1.0, "num_steps": 10, "encoder_params_k": 5.0}
+
+        lp.experiment = experiment
+        return lp
+
+    return build
+
+
+def test_loop_keeps_only_real_improvements(make_loop):
+    scores = {
+        "base": [0.50, 0.50], "lucky": [0.52, 0.49], "worse": [0.49, 0.99],
+        "crash": [None, None], "good": [0.55, 0.53],
+    }
+    codes = [TRAIN_PY + f"# {m}\n" for m in ("lucky", "worse", "crash", "good")] + [TRAIN_PY + "import os\n"]
+    lp = make_loop(scores, codes)
+    lp.run()
+    assert [r["status"] for r in lp.rows] == ["baseline", "discard", "discard", "crash", "keep", "rejected"]
+    assert [r["seeds"] for r in lp.rows] == ["2", "2", "1", "0", "2", "0"]
+    assert lp.best() == {"exp": "exp_004", "scores": [0.55, 0.53]}
+    assert (lp.best_dir / "train.py").read_text().endswith("# good\n")
+
+
+def test_loop_resumes_and_refuses_other_settings(make_loop):
+    scores = {"base": [0.5, 0.5], "a": [0.4, 0.4]}
+    make_loop(scores, [TRAIN_PY + "# a\n"]).run()
+    again = make_loop(scores, [TRAIN_PY + "# a\n"])
+    again.run()
+    assert [r["exp"] for r in again.rows] == ["exp_000", "exp_001", "exp_002"]
+    other = make_loop(scores, [])
+    other.args.budget = 2
+    with pytest.raises(SystemExit):
+        other.run()
+
+
+# --- agent backends, against local stand-ins --------------------------------
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "train.py").write_text("old")
+    (ws / "program.md").write_text("PROGRAM")
+    return ws
+
+
+def install_fake_claude(tmp_path, monkeypatch, body):
+    exe = tmp_path / "bin" / "claude"
+    exe.parent.mkdir()
+    exe.write_text(f"#!{sys.executable}\nimport json, os, sys\n{body}\n")
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", str(exe.parent))
+
+
+def test_claude_code_backend(tmp_path, workspace, monkeypatch):
+    install_fake_claude(tmp_path, monkeypatch, """
+assert "ANTHROPIC_API_KEY" not in os.environ
+assert "Bash" not in " ".join(sys.argv)
+open("train.py", "w").write("new")
+print(json.dumps({"is_error": False, "structured_output": {"title": "T", "hypothesis": "H"}}))""")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-be-used")
+    got = agents.claude_code(workspace, "situation", agents.MODEL, "low")
+    assert (got.code, got.title, got.hypothesis) == ("new", "T", "H")
+
+
+def test_claude_code_errors_are_reported(tmp_path, workspace, monkeypatch):
+    install_fake_claude(tmp_path, monkeypatch, 'print(json.dumps({"is_error": True, "result": "usage limit"}))')
+    with pytest.raises(agents.AgentError, match="usage limit"):
+        agents.claude_code(workspace, "s", agents.MODEL, "low")
+
+
+def serve(status, stop_reason="end_turn"):
+    """A local server that speaks just enough of the Messages API streaming format."""
+    seen = {}
+    answer = json.dumps({"title": "T", "hypothesis": "H", "train_py": "new"})
+    events = [
+        {"type": "message_start", "message": {
+            "id": "msg_1", "type": "message", "role": "assistant", "model": agents.MODEL, "content": [],
+            "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1000, "output_tokens": 1}}},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": answer}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+         "usage": {"output_tokens": 500}},
+        {"type": "message_stop"},
+    ]
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen["body"] = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            seen["headers"] = {k.lower(): v for k, v in self.headers.items()}
+            self.send_response(status)
+            self.send_header("content-type", "text/event-stream" if status == 200 else "application/json")
+            self.end_headers()
+            if status == 200:
+                for e in events:
+                    self.wfile.write(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n".encode())
+            else:
+                self.wfile.write(b'{"type": "error", "error": {"type": "x", "message": "nope"}}')
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, seen
+
+
+@pytest.fixture
+def api_env(monkeypatch):
+    def use(server):
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+        monkeypatch.setenv("ANTHROPIC_BASE_URL", f"http://127.0.0.1:{server.server_port}")
+        monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+
+    return use
+
+
+def test_api_backend(workspace, api_env):
+    server, seen = serve(200)
+    api_env(server)
+    got = agents.api(workspace, "SITUATION", agents.MODEL, "low")
+    server.shutdown()
+    assert (got.code, got.title) == ("new", "T")
+    assert got.cost_usd == pytest.approx((1000 * 4 + 500 * 20) / 1e6)
+    assert "test-key" in str(seen["headers"])
+    assert seen["body"]["model"] == agents.MODEL
+    prompt = json.dumps(seen["body"]["messages"])
+    assert "PROGRAM" in prompt and "SITUATION" in prompt
+
+
+@pytest.mark.parametrize("status, stop, message", [(401, None, "credentials"), (200, "refusal", "refusal")])
+def test_api_errors_are_reported(workspace, api_env, status, stop, message):
+    server, _ = serve(status, stop)
+    api_env(server)
+    with pytest.raises(agents.AgentError, match=message):
+        agents.api(workspace, "s", agents.MODEL, "low")
+    server.shutdown()

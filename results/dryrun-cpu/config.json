@@ -1,0 +1,6 @@
+{
+  "budget": 300,
+  "seeds": 2,
+  "min_delta": 0.01,
+  "device": "cpu"
+}

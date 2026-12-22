@@ -1,0 +1,135 @@
+# auto-research-jepa
+
+[Autoresearch](https://github.com/karpathy/autoresearch) for a JEPA instead of a GPT. An agent
+edits one training file, a fixed harness trains it for five minutes and scores it, and the change
+is kept only if it is better. Then it starts over.
+
+The score is the accuracy of a **linear probe on frozen features** on CIFAR-10. The encoder is
+trained without labels. The baseline is [LeJEPA](https://arxiv.org/abs/2511.08544) on a small ResNet.
+
+## Quick start
+
+Needs [uv](https://docs.astral.sh/uv/). Runs on CPU or one NVIDIA GPU, picked automatically.
+
+```bash
+uv sync
+uv run prepare.py                 # download CIFAR-10, about 145 MB
+uv run run.py                     # one 5-minute experiment with train.py
+uv run run.py --target 0.60       # speedrun: also reports the time to 60% accuracy
+uv run pytest                     # fast checks, no data or account needed
+```
+
+## Run the agent
+
+**With your Claude subscription** (headless Claude Code, Opus 5.6, the default). Install
+[Claude Code](https://code.claude.com/docs/en/setup), run `claude` once to log in, then:
+
+```bash
+uv run loop.py --tag dec22 --experiments 10
+```
+
+On a machine without a browser, run `claude setup-token` elsewhere and set the result as
+`CLAUDE_CODE_OAUTH_TOKEN`. `claude -p` with a plan login draws from your plan's usage limits
+([details](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)).
+The loop removes `ANTHROPIC_API_KEY` from the environment of this agent, because headless Claude
+Code would otherwise bill the key instead of the plan.
+
+**With an API key** (one Claude API call per experiment):
+
+```bash
+export ANTHROPIC_API_KEY=...      # or: ant auth login (https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)
+uv run loop.py --tag dec22-api --agent api --experiments 10
+```
+
+**With your own edit**, through the same rules and decision:
+
+```bash
+uv run loop.py --tag dec22 --proposal my_train.py --title "wider stem"
+```
+
+A stopped loop resumes with the same command. Everything is in `runs/<tag>/`: `results.tsv` lists
+all experiments, `exp_NNN/` holds the code and logs of each, `best/train.py` is the current best.
+To adopt it, copy it over `train.py`.
+
+## What is fixed and what is free
+
+| File | Role | Who edits it |
+|---|---|---|
+| `prepare.py` | dataset, split, preprocessing, view distribution, time budget, linear probe | nobody |
+| `run.py` | trains and scores one version of `train.py` | nobody |
+| `train.py` | architecture, objective, optimizer, schedule, batch size, number of views | the agent |
+| `program.md` | instructions for the agent | you |
+| `loop.py`, `agents.py` | keep or drop decision, the two ways to call Claude | you |
+
+- **Data.** 40k training images without labels, 10k validation images for all decisions. The 10k
+  official test images are only touched by `run.py --split test`. Use that once, at the end.
+- **Augmentation counts as preprocessing** and is fixed. The agent chooses how many global
+  (32x32) and local (16x16) views it wants, not how they are drawn.
+- **Probe.** Logistic regression on standardized features, solved with L-BFGS, no tuning and no
+  seed. At most 512 features, so width alone cannot buy score.
+- **Decision.** Seed 0 screens a change. If it beats the mean of the current best, seed 1 runs
+  too, and the mean has to win by 0.01. Three seeds of the baseline spread over 0.0146, so smaller
+  gains cannot be told from luck with two seeds.
+- **Wall clock is part of the task.** Scores are only comparable on the same hardware with
+  nothing else running. The loop refuses to mix settings within one tag.
+- **Safety.** The agent has file tools in a throwaway directory and no shell. The loop rejects
+  code that imports other modules, reads files or reaches into the task object. That stops
+  shortcuts, but it is not a sandbox: `train.py` runs with your user's rights.
+
+## Why the probe and not the LeJEPA loss
+
+LeJEPA reports that its training loss predicts probe accuracy, which would give a label-free score.
+We checked this here with 16 configurations (lambda, learning rate, width; `tools/loss_vs_probe.py`),
+Spearman correlation between low loss and high accuracy:
+
+| Comparison | Correlation |
+|---|---|
+| all runs, raw loss | 0.53 |
+| all runs, loss / lambda^0.4 as in the paper | 0.86 |
+| same lambda, 4 runs each | 0.60 to 1.00 |
+
+So the loss is a good guide while the objective stays the same. An agent that may change the
+objective can lower it without learning anything better: the lowest losses in this sweep, at
+lambda 0.005, were not the best encoders. Here the probe takes about a minute on CPU, so it is the
+score and the loss is logged as a diagnostic. These were 100-second single-thread runs, so treat
+the numbers as an indication. Data: [`results/loss_vs_probe.tsv`](results/loss_vs_probe.tsv).
+
+## Dry run on CPU
+
+One pass of the loop on 4 cores (Xeon 2.3 GHz with AMX), 5 minutes per run. The four changes were
+written by Claude Opus 5.6 in the session that built this repository and went in through
+`--proposal`, so this tests the harness and the decision rule. It is not yet an autonomous run.
+
+| Experiment | val_acc | Decision |
+|---|---|---|
+| baseline | 0.6290 | |
+| running average of the weights | 0.6199 | dropped after one seed |
+| features from the last two stages | 0.6424 | kept |
+| 4 views of 64 images instead of 2 of 128 | 0.6426 | dropped, no gain over 0.6424 |
+| width 48 instead of 32 | 0.6548 | kept |
+
+Final check on the test images, one seed each:
+
+| | Test accuracy | Time to 60% |
+|---|---|---|
+| baseline | 0.6236 | 150 s |
+| best of the dry run | 0.6584 | 120 s |
+
+Time to target has a resolution of 30 seconds here, the interval between probes. An untrained
+encoder of an earlier, similar shape scored about 0.42. `train.py` is still the baseline, so the
+first real run starts from scratch; the best version is
+[`results/dryrun-cpu/best_train.py`](results/dryrun-cpu/best_train.py).
+
+## Moving to a GPU
+
+The code picks CUDA by itself, but it has not been run on a GPU yet. The baseline is sized for a
+CPU, so start with something like `--set WIDTH=64 --set STEM_STRIDE=1 --set BLOCKS=2` and make the
+version that works the new `train.py` before starting a loop. For scale, EB-JEPA reports 91% on
+CIFAR-10 with a ResNet-18 after 300 epochs.
+
+## Credits
+
+Design from [karpathy/autoresearch](https://github.com/karpathy/autoresearch). Method from
+[LeJEPA](https://arxiv.org/abs/2511.08544) by Balestriero and LeCun; SIGReg is implemented here from
+the paper, because the reference code is licensed for non-commercial use only. Reference numbers from
+[EB-JEPA](https://github.com/facebookresearch/eb_jepa).
