@@ -3,6 +3,7 @@ The research loop: ask an agent for one change to train.py, run it, keep it or d
 
     uv run loop.py --tag dec22                        # headless Claude Code on your subscription
     uv run loop.py --tag dec22 --agent api            # Claude API with ANTHROPIC_API_KEY
+    uv run loop.py --tag dec22-gpu --modal --max-usd 20   # train on a Modal GPU, stop at $20
     uv run loop.py --tag dec22 --proposal my_train.py --title "wider stem"   # try your own edit
 
 State lives in runs/<tag>/, so the same command resumes a stopped loop. Your train.py is never
@@ -65,6 +66,9 @@ def check_code(code):
 
 
 def describe_hardware(device):
+    if device.startswith("modal:"):
+        memory = {"L4": 24, "A10": 24}[device[6:]]
+        return f"NVIDIA {device[6:]}, {memory} GB, 2 CPU cores (Modal)"
     if device.startswith("cuda"):
         import torch
 
@@ -79,6 +83,12 @@ class Loop:
         self.dir = ROOT / "runs" / args.tag
         self.best_dir = self.dir / "best"
         self.results_path = self.dir / "results.tsv"
+        self.modal = None
+        if args.modal:
+            import modal_runner
+
+            ledger = modal_runner.Ledger(ROOT / "runs" / "modal_spend.json", args.max_usd)
+            self.modal = modal_runner.ModalRunner(args.gpu, ledger)
         self.rows = []
         if self.results_path.exists():
             with self.results_path.open(newline="") as f:
@@ -96,6 +106,13 @@ class Loop:
     def experiment(self, exp_dir, seed):
         """Run one seed in its own process. Returns the result dict, or None if it crashed."""
         out, log = exp_dir / f"seed{seed}.json", exp_dir / f"seed{seed}.log"
+        if self.modal:
+            code = (exp_dir / "train.py").read_text()
+            result, text = self.modal.run(code, self.args.budget, seed, f"{self.args.tag}/{exp_dir.name}/seed{seed}")
+            log.write_text(text)
+            if result:
+                out.write_text(json.dumps(result, indent=2) + "\n")
+            return result
         command = [
             sys.executable, str(ROOT / "run.py"), "--train", str(exp_dir / "train.py"),
             "--budget", str(self.args.budget), "--seed", str(seed), "--device", self.args.device,
@@ -196,6 +213,8 @@ class Loop:
 
     def step(self):
         """One experiment. Returns False if the agent gave nothing usable."""
+        if self.modal:   # do not ask the agent for an experiment there is no money to finish
+            self.modal.ledger.check(self.args.seeds * self.modal.worst_case)
         exp = f"exp_{len(self.rows):03d}"
         exp_dir = self.dir / exp
         ws = self.workspace(exp_dir)
@@ -265,7 +284,30 @@ def main():
     p.add_argument("--proposal", type=Path, help="run this train.py as the next experiment instead of asking an agent")
     p.add_argument("--title", default="manual proposal")
     p.add_argument("--hypothesis", default="")
-    Loop(p.parse_args()).run()
+    p.add_argument("--modal", action="store_true", help="train on a Modal GPU instead of this machine")
+    p.add_argument("--gpu", choices=["L4", "A10"], default="L4", help="GPU type with --modal")
+    p.add_argument("--max-usd", type=float, help="with --modal: stop before this month's GPU spending passes this")
+    args = p.parse_args()
+    if args.modal:
+        import modal_runner
+
+        if args.max_usd is None:
+            p.error("--modal needs --max-usd, the most this month's runs may cost in total")
+        if args.budget > modal_runner.MAX_BUDGET:
+            p.error(f"--budget is at most {modal_runner.MAX_BUDGET} with --modal")
+        args.device = f"modal:{args.gpu}"
+    elif args.max_usd is not None:
+        p.error("--max-usd only works with --modal")
+    lp = Loop(args)
+    try:
+        lp.run()
+    except Exception as e:
+        if args.modal and isinstance(e, modal_runner.RunnerError):
+            raise SystemExit(f"Stopping: {e}")
+        raise
+    finally:
+        if lp.modal:
+            print(f"Modal this month: ${lp.modal.ledger.spent():.2f} of ${args.max_usd:.2f} (upper estimate)")
 
 
 if __name__ == "__main__":

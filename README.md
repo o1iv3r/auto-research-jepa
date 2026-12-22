@@ -47,6 +47,37 @@ uv run loop.py --tag dec22-api --agent api --experiments 10
 uv run loop.py --tag dec22 --proposal my_train.py --title "wider stem"
 ```
 
+## Train on a Modal GPU with a hard spending limit
+
+The agent runs on your machine, only the training runs on [Modal](https://modal.com). There are two
+independent brakes. Set the first one before the first run:
+
+1. **Modal's own cap.** Create an account, then set a Workspace budget at
+   [Usage & Billing](https://modal.com/settings/usage). Modal calls it the
+   [hard outer cap](https://modal.com/docs/guide/budgets) and counts usage before credits. The
+   Starter plan includes $30 of credits a month, so a $30 budget should cost you nothing. Your
+   workspace has to be used for nothing else for that to hold.
+2. **The loop's limit**, `--max-usd`, required with `--modal`. It covers all tags of a calendar
+   month. Every run is booked at its worst case before it starts and corrected to its real length
+   afterwards. If the next step could pass the limit, the loop stops before asking the agent.
+
+```bash
+uv run modal setup                                                     # log in, once
+uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # GPU smoke test: baseline only
+uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10        # with the agent
+```
+
+An L4 with 2 CPU cores and 8 GB of memory costs about $0.90 per hour, so a 5-minute run is roughly
+$0.10 including startup and the probe. The worst case booked per run is $0.37: every run has a hard
+time limit, no retries, one container at a time, and no container stays idle. Modal also bills for
+building the image, once per change of the dependencies. The spending record is
+`runs/modal_spend.json`; deleting it resets the loop's limit, not Modal's.
+
+The container has no network and no credentials, so the agent's code is better isolated there than
+on your own machine.
+
+## How a run is stored
+
 A stopped loop resumes with the same command. Everything is in `runs/<tag>/`: `results.tsv` lists
 all experiments, `exp_NNN/` holds the code and logs of each, `best/train.py` is the current best.
 To adopt it, copy it over `train.py`.
@@ -60,6 +91,7 @@ To adopt it, copy it over `train.py`.
 | `train.py` | architecture, objective, optimizer, schedule, batch size, number of views | the agent |
 | `program.md` | instructions for the agent | you |
 | `loop.py`, `agents.py` | keep or drop decision, the two ways to call Claude | you |
+| `modal_runner.py` | GPU runs on Modal and the spending limit | you |
 
 - **Data.** 40k training images without labels, 10k validation images for all decisions. The 10k
   official test images are only touched by `run.py --split test`. Use that once, at the end.
@@ -122,7 +154,8 @@ first real run starts from scratch; the best version is
 
 ## Moving to a GPU
 
-The code picks CUDA by itself, but it has not been run on a GPU yet. The baseline is sized for a
+Neither CUDA nor the Modal connection has been run for real yet. The tests cover the spending limit
+and the code that runs in the container, but not Modal itself. The baseline is sized for a
 CPU, so start with something like `--set WIDTH=64 --set STEM_STRIDE=1 --set BLOCKS=2` and make the
 version that works the new `train.py` before starting a loop. For scale, EB-JEPA reports 91% on
 CIFAR-10 with a ResNet-18 after 300 epochs.

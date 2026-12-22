@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 import agents
 import loop
+import modal_runner
 import prepare
 import train
 
@@ -117,7 +118,7 @@ def make_loop(tmp_path, monkeypatch):
         """scores: {code marker: [score per seed or None]}; proposals: list of code strings."""
         args = SimpleNamespace(
             tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
-            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="",
+            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="", modal=False,
         )
         queue = iter(proposals)
         monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))
@@ -267,3 +268,69 @@ def test_api_errors_are_reported(workspace, api_env, status, stop, message):
     with pytest.raises(agents.AgentError, match=message):
         agents.api(workspace, "s", agents.MODEL, "low")
     server.shutdown()
+
+
+# --- Modal and the spending limit, without a Modal account -------------------
+
+
+@pytest.fixture
+def runner(tmp_path):
+    ledger = modal_runner.Ledger(tmp_path / "spend.json", max_usd=1.0)
+    return modal_runner.ModalRunner("L4", ledger)
+
+
+def test_spending_never_passes_the_limit(runner, monkeypatch):
+    """Even if every run costs its worst case, the total stays below the limit."""
+    now = [0.0]
+    monkeypatch.setattr(modal_runner.time, "monotonic", lambda: now[0])
+    calls = []
+
+    def call(*_):
+        calls.append(1)
+        now[0] += modal_runner.CALL_LIMIT
+        return {"log": "ok", "result": '{"val_acc": 0.5}'}
+
+    monkeypatch.setattr(runner, "_call", call)
+    with pytest.raises(modal_runner.RunnerError, match="spending limit"):
+        for _ in range(100):
+            runner.run("code", 300, 0, "x")
+    assert len(calls) == int(1.0 / runner.worst_case) and runner.ledger.spent() <= 1.0
+
+
+def test_interrupted_run_stays_booked_at_worst_case(runner, monkeypatch):
+    def interrupted(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner, "_call", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run("code", 300, 0, "x")
+    assert runner.ledger.spent() == pytest.approx(runner.worst_case)
+
+
+def test_limit_counts_across_restarts_but_only_this_month(runner):
+    runner.ledger.book(0.3, "x")
+    again = modal_runner.Ledger(runner.ledger.path, max_usd=1.0)
+    again._write(again._entries() + [{"time": "2020-01-31T00:00:00+00:00", "usd": 99, "note": "old"}])
+    assert again.spent() == pytest.approx(0.3)
+
+
+def test_loop_stops_before_asking_the_agent_when_money_is_short(make_loop, runner):
+    lp = make_loop({"base": [0.5, 0.5]}, [TRAIN_PY + "# a\n"])
+    lp.modal = runner
+    runner.ledger.max_usd = 1.5 * runner.worst_case   # enough for one seed, not for two
+    with pytest.raises(modal_runner.RunnerError):
+        lp.run()
+    assert [r["exp"] for r in lp.rows] == ["exp_000"]
+
+
+def test_time_limits_fit_together():
+    longest = modal_runner.MAX_BUDGET * 1.5 + 200
+    assert longest < modal_runner.RUN_LIMIT < modal_runner.CALL_LIMIT
+
+
+@pytest.mark.parametrize("extra, message", [(["--modal"], "--max-usd"), (["--modal", "--max-usd", "5", "--budget", "9999"], "at most")])
+def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
+    monkeypatch.setattr(sys, "argv", ["loop.py", "--tag", "t", *extra])
+    with pytest.raises(SystemExit):
+        loop.main()
+    assert message in capsys.readouterr().err
