@@ -15,12 +15,12 @@ Noise is the standard deviation of the baseline's accuracy over its seeds.
 
 import math
 
-SCREEN_SE = 0.0        # how far below the best the first seed may be, in standard errors of one seed
-STOP_SE = 0.5          # stop confirming once the fresh average is this many standard errors below, None: never
+SCREEN_SE = 0.0  # how far below the best the first seed may be, in standard errors of one seed
+STOP_SE = 0.5  # stop confirming once the fresh average is this many standard errors below, None: never
 CONFIRM_SEEDS = 4
-RECHECK_SEEDS = 2      # new seeds per recheck
-RECHECK_ROUNDS = 2     # rechecks per kept change
-MIN_SD = 0.001         # a handful of seeds can agree by accident
+RECHECK_SEEDS = 2  # new seeds per recheck
+RECHECK_ROUNDS = 2  # rechecks per kept change
+MIN_SD = 0.001  # a handful of seeds can agree by accident
 
 
 def mean(values):

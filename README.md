@@ -22,7 +22,10 @@ uv run jepa-prepare                 # download CIFAR-10, about 145 MB
 uv run jepa-run                     # one 5-minute experiment with train.py
 uv run jepa-run --target 0.60       # speedrun: also reports the time to 60% accuracy
 uv run pytest                     # fast checks, no data or account needed
+uv run ruff check --fix && uv run ruff format   # code style
 ```
+
+GitHub runs the tests and the style check on every pull request (`.github/workflows/checks.yml`).
 
 ## Run the agent
 

@@ -30,7 +30,9 @@ def parse_args():
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tag", required=True, help="name of this research run")
-    p.add_argument("--resume", action="store_true", help="continue the run with this tag, including a half-finished experiment")
+    p.add_argument(
+        "--resume", action="store_true", help="continue the run with this tag, including a half-finished experiment"
+    )
     p.add_argument("--agent", choices=list(agents.AGENTS), default="claude-code")
     p.add_argument("--model", default=agents.MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])

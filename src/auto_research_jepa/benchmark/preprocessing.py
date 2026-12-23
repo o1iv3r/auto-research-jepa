@@ -56,9 +56,7 @@ def random_view(x, size, scale):
     x = (mean + (x - mean) * factor(0.4)).clamp(0, 1)
     gray = (x * luma).sum(1, keepdim=True)
     saturation = factor(0.2)
-    saturation = torch.where(
-        torch.rand(B, 1, 1, 1, device=device) < 0.2, torch.zeros_like(saturation), saturation
-    )
+    saturation = torch.where(torch.rand(B, 1, 1, 1, device=device) < 0.2, torch.zeros_like(saturation), saturation)
     x = (gray + (x - gray) * saturation).clamp(0, 1)
 
     return (x - per_channel(MEAN, device)) / per_channel(STD, device)

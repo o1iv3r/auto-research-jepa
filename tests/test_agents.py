@@ -31,11 +31,15 @@ def install_fake_claude(tmp_path, monkeypatch, body):
 
 
 def test_claude_code_backend(tmp_path, workspace, monkeypatch):
-    install_fake_claude(tmp_path, monkeypatch, """
+    install_fake_claude(
+        tmp_path,
+        monkeypatch,
+        """
 assert "ANTHROPIC_API_KEY" not in os.environ
 assert "Bash" not in " ".join(sys.argv)
 open("train.py", "w").write("new")
-print(json.dumps({"is_error": False, "structured_output": {"title": "T", "hypothesis": "H"}}))""")
+print(json.dumps({"is_error": False, "structured_output": {"title": "T", "hypothesis": "H"}}))""",
+    )
     monkeypatch.setenv("ANTHROPIC_API_KEY", "must-not-be-used")
     got = agents.claude_code(workspace, "situation", agents.MODEL, "low")
     assert (got.code, got.title, got.hypothesis) == ("new", "T", "H")
@@ -52,14 +56,27 @@ def serve(status, stop_reason="end_turn"):
     seen = {}
     answer = json.dumps({"title": "T", "hypothesis": "H", "train_py": "new"})
     events = [
-        {"type": "message_start", "message": {
-            "id": "msg_1", "type": "message", "role": "assistant", "model": agents.MODEL, "content": [],
-            "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1000, "output_tokens": 1}}},
+        {
+            "type": "message_start",
+            "message": {
+                "id": "msg_1",
+                "type": "message",
+                "role": "assistant",
+                "model": agents.MODEL,
+                "content": [],
+                "stop_reason": None,
+                "stop_sequence": None,
+                "usage": {"input_tokens": 1000, "output_tokens": 1},
+            },
+        },
         {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
         {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": answer}},
         {"type": "content_block_stop", "index": 0},
-        {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None},
-         "usage": {"output_tokens": 500}},
+        {
+            "type": "message_delta",
+            "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+            "usage": {"output_tokens": 500},
+        },
         {"type": "message_stop"},
     ]
 

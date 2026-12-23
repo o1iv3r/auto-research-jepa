@@ -20,9 +20,15 @@ class GpuMonitor:
         if self.enabled:
             self.out = tempfile.TemporaryFile("w+")
             self.process = subprocess.Popen(
-                ["nvidia-smi", "--query-gpu=utilization.gpu,power.draw,power.limit",
-                 "--format=csv,noheader,nounits", "--loop-ms=500", "--id=0"],
-                stdout=self.out, stderr=subprocess.DEVNULL,
+                [
+                    "nvidia-smi",
+                    "--query-gpu=utilization.gpu,power.draw,power.limit",
+                    "--format=csv,noheader,nounits",
+                    "--loop-ms=500",
+                    "--id=0",
+                ],
+                stdout=self.out,
+                stderr=subprocess.DEVNULL,
             )
         return self
 
@@ -44,7 +50,7 @@ def summarize_gpu(text):
     for line in text.splitlines():
         try:
             fields = [float(v) for v in line.split(",")]
-        except ValueError:   # "[N/A]", or a line cut off at the end
+        except ValueError:  # "[N/A]", or a line cut off at the end
             continue
         if len(fields) == 3:
             used.append(fields[0])

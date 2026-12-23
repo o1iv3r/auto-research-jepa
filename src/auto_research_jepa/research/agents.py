@@ -50,24 +50,39 @@ def claude_code(workspace: Path, situation: str, model: str, effort: str) -> Pro
         f"for exactly one new experiment.\n\n{situation}"
     )
     command = [
-        "claude", "-p", prompt,
-        "--model", model,
-        "--effort", effort,
-        "--restricted", "--strict-mcp-config",
-        "--tools", "Read,Edit,Write,Glob,Grep",
-        "--permission-mode", "acceptEdits",
-        "--permission-prompts", "none",
+        "claude",
+        "-p",
+        prompt,
+        "--model",
+        model,
+        "--effort",
+        effort,
+        "--restricted",
+        "--strict-mcp-config",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep",
+        "--permission-mode",
+        "acceptEdits",
+        "--permission-prompts",
+        "none",
         "--no-session-persistence",
-        "--output-format", "json",
-        "--json-schema", json.dumps(_schema(META)),
+        "--output-format",
+        "json",
+        "--json-schema",
+        json.dumps(_schema(META)),
     ]
     # In -p mode an API key in the environment wins over the subscription login. Drop it, so
     # this agent never bills API credits by accident. Use the `api` agent for that.
     env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
     try:
         done = subprocess.run(
-            command, cwd=workspace, env=env, stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, timeout=AGENT_TIMEOUT,
+            command,
+            cwd=workspace,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=AGENT_TIMEOUT,
         )
     except FileNotFoundError:
         raise AgentError("`claude` not found. Install Claude Code: https://code.claude.com/docs/en/setup")
@@ -97,7 +112,8 @@ def api(workspace: Path, situation: str, model: str, effort: str) -> Proposal:
 
     files = "\n\n".join(
         f'<file name="{path.relative_to(workspace)}">\n{path.read_text()}\n</file>'
-        for pattern in CONTEXT_FILES for path in sorted(workspace.glob(pattern))
+        for pattern in CONTEXT_FILES
+        for path in sorted(workspace.glob(pattern))
     )
     schema = _schema({**META, "train_py": {"type": "string", "description": "The complete new train.py"}})
     try:
@@ -107,7 +123,7 @@ def api(workspace: Path, situation: str, model: str, effort: str) -> Proposal:
             model=model,
             max_tokens=64000,
             system="You are the research agent described in program.md. You have no tools: "
-                   "return the complete new train.py for exactly one new experiment.",
+            "return the complete new train.py for exactly one new experiment.",
             messages=[{"role": "user", "content": f"{files}\n\n{situation}"}],
             output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
             betas=["server-side-fallback-2026-07-01"],

@@ -3,8 +3,19 @@
 import ast
 
 ALLOWED_IMPORTS = {
-    "torch", "numpy", "math", "random", "time", "copy", "itertools", "functools", "collections",
-    "dataclasses", "contextlib", "typing", "__future__",
+    "torch",
+    "numpy",
+    "math",
+    "random",
+    "time",
+    "copy",
+    "itertools",
+    "functools",
+    "collections",
+    "dataclasses",
+    "contextlib",
+    "typing",
+    "__future__",
 }
 BANNED_NAMES = {"open", "exec", "eval", "compile", "__import__", "__builtins__", "globals", "getattr", "vars"}
 BANNED_ATTRIBUTES = {"load", "hub", "fromfile", "memmap", "genfromtxt", "loadtxt"}

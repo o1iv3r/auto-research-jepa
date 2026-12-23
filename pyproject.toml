@@ -19,7 +19,7 @@ mlflow = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "ruff>=0.16,<0.17"]
 
 [project.scripts]
 jepa-prepare = "auto_research_jepa.benchmark.data:main"
@@ -35,3 +35,14 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".", "tools"]   # train.py and the scripts, which are not part of the package
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ["results"]   # records of finished runs stay as they were
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]   # errors, unused code, import order, outdated syntax
+ignore = ["E501", "E731"]        # long strings and short lambdas are fine
+
+[tool.ruff.lint.isort]
+known-first-party = ["auto_research_jepa", "train", "gpu_bench", "helpers"]

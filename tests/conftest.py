@@ -18,9 +18,21 @@ def make_loop(tmp_path, monkeypatch):
     def build(scores, proposals, resume=False, recheck_every=100):
         """scores: see FakeTrainer. proposals: what the agent answers, one after the other."""
         args = SimpleNamespace(
-            tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
-            baseline=ROOT / "train.py", baseline_seeds=3, recheck_every=recheck_every, device="cpu",
-            proposal=None, title="", hypothesis="", resume=resume, mlflow=False,
+            tag="t",
+            agent="fake",
+            model="m",
+            effort="low",
+            experiments=len(proposals),
+            budget=1,
+            baseline=ROOT / "train.py",
+            baseline_seeds=3,
+            recheck_every=recheck_every,
+            device="cpu",
+            proposal=None,
+            title="",
+            hypothesis="",
+            resume=resume,
+            mlflow=False,
         )
         queue = iter(proposals)
         monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))

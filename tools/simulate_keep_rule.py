@@ -67,7 +67,9 @@ def main():
     source = p.add_mutually_exclusive_group(required=True)
     source.add_argument("--sd", type=float, help="noise of one seed, in percentage points")
     source.add_argument("--tag", help="take the noise from this run")
-    p.add_argument("--best-seeds", type=int, default=keep_rule.CONFIRM_SEEDS, help="seeds behind the best, for single ideas")
+    p.add_argument(
+        "--best-seeds", type=int, default=keep_rule.CONFIRM_SEEDS, help="seeds behind the best, for single ideas"
+    )
     p.add_argument("--runs", type=int, default=200, help="training runs per research run")
     p.add_argument("--idea-cost", type=float, default=0, help="what asking the agent costs, in training runs")
     p.add_argument("--recheck-every", type=int, default=5)
@@ -83,15 +85,20 @@ def main():
     print("true gain    kept   runs per idea")
     for gain in (-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0):
         ideas = [try_idea(gain, [rng.gauss(0, sd) for _ in range(args.best_seeds)], sd, rng) for _ in range(20_000)]
-        print(f"{gain:+9.1f} {100 * keep_rule.mean([i[0] for i in ideas]):6.1f}% {keep_rule.mean([i[2] for i in ideas]):15.1f}")
+        print(
+            f"{gain:+9.1f} {100 * keep_rule.mean([i[0] for i in ideas]):6.1f}% {keep_rule.mean([i[2] for i in ideas]):15.1f}"
+        )
 
     print(f"\n{args.runs} training runs, asking the agent costs {args.idea_cost:g} runs")
     print(f"{'':16s} true gain   worse than baseline   ideas tried   score too high by")
     for kind in IDEAS:
-        level, error, ideas = zip(*(
-            research(kind, sd, args.runs, args.idea_cost, args.recheck_every, rng) for _ in range(args.repeats)))
-        print(f"{kind:16s} {keep_rule.mean(level):+9.2f} {100 * keep_rule.mean([v < 0 for v in level]):20.1f}% "
-              f"{keep_rule.mean(ideas):13.0f} {keep_rule.mean(error):+19.2f}")
+        level, error, ideas = zip(
+            *(research(kind, sd, args.runs, args.idea_cost, args.recheck_every, rng) for _ in range(args.repeats))
+        )
+        print(
+            f"{kind:16s} {keep_rule.mean(level):+9.2f} {100 * keep_rule.mean([v < 0 for v in level]):20.1f}% "
+            f"{keep_rule.mean(ideas):13.0f} {keep_rule.mean(error):+19.2f}"
+        )
 
 
 if __name__ == "__main__":

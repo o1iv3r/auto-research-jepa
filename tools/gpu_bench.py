@@ -17,7 +17,7 @@ from auto_research_jepa.cloud import modal_runner
 from auto_research_jepa.cloud.ledger import LEDGER_PATH, Ledger, RunnerError
 from auto_research_jepa.paths import ROOT
 
-CONFIGS = [   # settings of train.py, from the CPU baseline to a large model
+CONFIGS = [  # settings of train.py, from the CPU baseline to a large model
     [],
     ["BATCH_SIZE=512"],
     ["WIDTH=64", "STEM_STRIDE=1", "BATCH_SIZE=256"],
@@ -58,7 +58,9 @@ def main():
 
     ledger = Ledger(LEDGER_PATH, args.max_usd)
     configs = [CONFIGS[i] for i in args.only] if args.only else CONFIGS
-    print(f"{'GPU':4s} {'images/s':>9s} {'M images/$':>11s} {'busy %':>7s} {'power %':>8s} {'val_acc':>8s} {'paid s':>7s}  settings")
+    print(
+        f"{'GPU':4s} {'images/s':>9s} {'M images/$':>11s} {'busy %':>7s} {'power %':>8s} {'val_acc':>8s} {'paid s':>7s}  settings"
+    )
     show = lambda v: "-" if v is None else f"{v:.0f}"
     try:
         for gpu in args.gpus:
@@ -67,8 +69,11 @@ def main():
                 if r is None:
                     print(f"{gpu:4s} failed: {name}", flush=True)
                     continue
-                print(f"{gpu:4s} {speed:9.0f} {value / 1e6:11.1f} {show(r['gpu_util']):>7s} {show(r['gpu_power']):>8s} "
-                      f"{r['val_acc']:8.4f} {r['paid_seconds']:7.0f}  {name}", flush=True)
+                print(
+                    f"{gpu:4s} {speed:9.0f} {value / 1e6:11.1f} {show(r['gpu_util']):>7s} {show(r['gpu_power']):>8s} "
+                    f"{r['val_acc']:8.4f} {r['paid_seconds']:7.0f}  {name}",
+                    flush=True,
+                )
     except RunnerError as e:
         raise SystemExit(f"Stopping: {e}")
     finally:

@@ -47,7 +47,7 @@ def test_losses_reach_the_harness_in_batches_and_completely():
     task = Task(fake_images(4), CPU, 1000, lambda t, e, losses, s: batches.append(losses))
     task.start_clock()
     for i in range(REPORT_STEPS + 3):
-        task.report(None, torch.tensor(float(i)) if i % 2 else float(i))   # plain numbers work too
+        task.report(None, torch.tensor(float(i)) if i % 2 else float(i))  # plain numbers work too
     task.flush(None)
     assert [len(b) for b in batches] == [REPORT_STEPS, 3]
     assert sum(batches, []) == list(range(REPORT_STEPS + 3))
@@ -71,8 +71,8 @@ def test_gpu_is_not_made_to_wait_every_step(monkeypatch):
     for _ in range(REPORT_STEPS):
         assert not task.done() and task.progress() < 1
         task.report(None, torch.tensor(1.0))
-    assert synced == [REPORT_STEPS]                                                  # once per report
-    assert waited == list(range(1, REPORT_STEPS + 1 - MAX_STEPS_AHEAD))      # never more than 2 ahead
+    assert synced == [REPORT_STEPS]  # once per report
+    assert waited == list(range(1, REPORT_STEPS + 1 - MAX_STEPS_AHEAD))  # never more than 2 ahead
 
 
 def test_gpu_monitor_output():

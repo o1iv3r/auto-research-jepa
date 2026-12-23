@@ -20,7 +20,7 @@ from auto_research_jepa.research import agents, briefing, keep_rule
 from auto_research_jepa.research.code_rules import check_code
 from auto_research_jepa.research.record import RunRecord, scores, summary
 
-MAX_AGENT_FAILURES = 3   # in a row
+MAX_AGENT_FAILURES = 3  # in a row
 
 
 class LoopError(RuntimeError):
@@ -39,7 +39,7 @@ class Loop:
         record.load(may_continue=args.resume or args.proposal)
         if not record.experiments:
             record.add(agents.Proposal(args.baseline.read_text(), f"unmodified {args.baseline.name}", ""))
-        if record.experiments[-1]["status"] == "running":   # the baseline, or one that was interrupted
+        if record.experiments[-1]["status"] == "running":  # the baseline, or one that was interrupted
             self.finish()
 
         failures = done = 0
@@ -52,8 +52,10 @@ class Loop:
             if args.proposal or failures == MAX_AGENT_FAILURES:
                 raise LoopError("Stopping: no usable proposal from the agent. Continue later with --resume.")
             time.sleep(60 * failures)
-        print(f"\nBest: {record.best}, val_acc {keep_rule.mean(record.best_scores()):.4f}, "
-              f"code in {record.best_dir / 'train.py'}")
+        print(
+            f"\nBest: {record.best}, val_acc {keep_rule.mean(record.best_scores()):.4f}, "
+            f"code in {record.best_dir / 'train.py'}"
+        )
 
     def step(self):
         """One experiment. Returns False if the agent gave nothing usable."""
@@ -107,7 +109,7 @@ class Loop:
         with self.trainer.series():
             while len(entry["runs"]) < self.args.baseline_seeds:
                 if not self.train(entry, "baseline"):
-                    self.record.experiments.pop()   # so that a fixed train.py is used next time
+                    self.record.experiments.pop()  # so that a fixed train.py is used next time
                     self.record.save()
                     raise LoopError(f"The baseline crashed, see {self.record.dir / entry['exp']}")
         entry["status"] = "baseline"
@@ -136,10 +138,9 @@ class Loop:
         if entry["parent"] is None:
             return
         rounds = entry["recheck_at"]
-        if len(rounds) == entry["rechecks_done"]:   # none under way: is one due?
+        if len(rounds) == entry["rechecks_done"]:  # none under way: is one due?
             since = rounds[-1] if rounds else record.experiments.index(entry) + 1
-            if (len(rounds) == keep_rule.RECHECK_ROUNDS
-                    or len(record.experiments) - since < self.args.recheck_every):
+            if len(rounds) == keep_rule.RECHECK_ROUNDS or len(record.experiments) - since < self.args.recheck_every:
                 return
             rounds.append(len(record.experiments))
             record.save()
@@ -170,10 +171,12 @@ class Loop:
 
     def report(self, entry):
         row = summary(entry)
-        print(f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':7s} {row['gain']:8s} {row['title']}", flush=True)
+        print(
+            f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':7s} {row['gain']:8s} {row['title']}", flush=True
+        )
         leaderboard.write(self.root)
         if self.args.mlflow:
             try:
                 mlflow_log.sync(self.args.tag, self.root)
-            except Exception as e:   # tracking must never stop the research
+            except Exception as e:  # tracking must never stop the research
                 print(f"MLflow logging failed, runs.json is complete: {type(e).__name__}: {e}", flush=True)

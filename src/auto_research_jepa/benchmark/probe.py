@@ -6,7 +6,7 @@ import torch.nn.functional as F
 from auto_research_jepa.benchmark.data import NUM_CLASSES
 from auto_research_jepa.benchmark.preprocessing import normalize
 
-MAX_FEATURE_DIM = 512     # the probe sees at most this many features per image
+MAX_FEATURE_DIM = 512  # the probe sees at most this many features per image
 
 
 @torch.no_grad()

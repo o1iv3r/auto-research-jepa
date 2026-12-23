@@ -8,7 +8,7 @@ from auto_research_jepa.paths import ROOT
 
 TRAIN_PY = (ROOT / "train.py").read_text()
 
-BASE = [0.50, 0.51, 0.49]   # mean 0.50, standard deviation 0.01
+BASE = [0.50, 0.51, 0.49]  # mean 0.50, standard deviation 0.01
 GOOD = [0.54, 0.53, 0.53, 0.53, 0.53]
 
 
@@ -26,7 +26,7 @@ class FakeTrainer:
 
     def __init__(self, scores):
         self.scores = scores
-        self.ran = []   # (experiment, seed)
+        self.ran = []  # (experiment, seed)
 
     def hardware(self):
         return "fake"
@@ -36,8 +36,7 @@ class FakeTrainer:
         code = (exp_dir / "train.py").read_text()
         name = code.rsplit("# ", 1)[-1].strip() if code != TRAIN_PY else "base"
         acc = self.scores[name][seed]
-        return None if acc is None else {
-            "val_acc": acc, "train_loss": 1.0, "num_steps": 10, "encoder_params_k": 5.0}
+        return None if acc is None else {"val_acc": acc, "train_loss": 1.0, "num_steps": 10, "encoder_params_k": 5.0}
 
     def series(self):
         return contextlib.nullcontext()
