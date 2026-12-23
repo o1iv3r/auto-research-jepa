@@ -155,6 +155,7 @@ uv run prepare.py
 uv run run.py --target 0.60</pre></div>
 <div class="cmd"><p>Ten experiments with Claude Code on your subscription. Add <code>--agent api</code> to use an API key instead:</p><pre>uv run loop.py --tag first --experiments 10</pre></div>
 <div class="cmd"><p>Continue after an interruption. Every finished run is on record in <code>runs/first/runs.json</code>, so only the one that was cut off starts again:</p><pre>uv run loop.py --tag first --resume --experiments 10</pre></div>
+<div class="cmd"><p>After every experiment the loop also rewrites <code>LEADERBOARD.md</code>, which lists the best versions, what worked and what did not. For loss curves and code comparisons, log to a local MLflow database:</p><pre>uv run --extra mlflow loop.py --tag second --mlflow</pre></div>
 <div class="cmd"><p>Train on a rented Modal GPU, and stop before this month’s spending passes 20 dollars:</p><pre>uv run loop.py --tag gpu1 --modal --max-usd 20</pre></div>
 <h3 style="font-size:21px;margin:34px 0 14px">Where it stands</h3>
 <p>As of 23 December 2026 the loop, the baseline and the CPU dry run work. Two things have not happened yet: a run on a real GPU, and a run in which the agent chooses its own experiments from start to finish. The baseline is also sized for a CPU. For scale, EB-JEPA reports 91% on CIFAR-10 with a larger network after 300 epochs.<sup><a href="#r5">5</a></sup></p></div>
