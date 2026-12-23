@@ -16,7 +16,11 @@ attempts. Steps marked with * need new code.
 - [ ] **Repeat the whole loop** from the same start at least three times. One loop is one sample, however
       many experiments it contains.
 - [ ] **Only then change the task*:** harder data such as CIFAR-100 and ImageNet-100, predicting hidden
-      parts of an image, or video.
+      parts of an image, or video. CIFAR-10 is not too easy at the start: the A10 baseline has 78.7% after about
+      75 epochs (one seed), EB-JEPA reports 91% with a ResNet-18 after 300. Move on earlier if the noise of one seed
+      is well above 1 point, or if the best is close to 90% and changes are rarely kept. CIFAR-100 is the cheapest
+      step: same image size and number of images, but it changes `benchmark/`, so scores start over. Harder data
+      does not show whether a gain is a new idea or ordinary tuning; the steps above do.
 - [ ] **Publish** the benchmark, the code and the full log, including what failed. If a change survives
       scaling, propose it to the LeJEPA project.
 
