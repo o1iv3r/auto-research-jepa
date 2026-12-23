@@ -1,5 +1,6 @@
 """Fast checks of the fixed parts and the loop. No dataset, no Claude account needed."""
 
+import contextlib
 import json
 import stat
 import sys
@@ -20,6 +21,7 @@ import leaderboard
 import loop
 import modal_runner
 import prepare
+import run
 import tracking
 import train
 
@@ -58,8 +60,48 @@ def test_clock_is_paused_during_report(monkeypatch):
     task = prepare.Task(fake_images(4), CPU, 10, slow_probe)
     task.start_clock()
     now[0] += 4
-    task.report(None, 0.0)
+    task.report(None, torch.tensor(0.5))
+    task.flush(None)
     assert task.elapsed() == 4 and not task.done()
+
+
+def test_losses_reach_the_harness_in_batches_and_completely():
+    batches = []
+    task = prepare.Task(fake_images(4), CPU, 1000, lambda t, e, losses, s: batches.append(losses))
+    task.start_clock()
+    for i in range(prepare.REPORT_STEPS + 3):
+        task.report(None, torch.tensor(float(i)) if i % 2 else float(i))   # plain numbers work too
+    task.flush(None)
+    assert [len(b) for b in batches] == [prepare.REPORT_STEPS, 3]
+    assert sum(batches, []) == list(range(prepare.REPORT_STEPS + 3))
+
+
+def test_gpu_is_not_made_to_wait_every_step(monkeypatch):
+    """No GPU here, so this counts the calls that would block on one."""
+    waited, synced = [], []
+
+    class Event:
+        def record(self):
+            self.step = task.steps
+
+        def synchronize(self):
+            waited.append(self.step)
+
+    monkeypatch.setattr(torch.cuda, "Event", Event)
+    monkeypatch.setattr(torch.cuda, "synchronize", lambda: synced.append(task.steps))
+    task = prepare.Task(fake_images(4), torch.device("cuda"), 1000, lambda *_: None)
+    task.start_clock()
+    for _ in range(prepare.REPORT_STEPS):
+        assert not task.done() and task.progress() < 1
+        task.report(None, torch.tensor(1.0))
+    assert synced == [prepare.REPORT_STEPS]                                                  # once per report
+    assert waited == list(range(1, prepare.REPORT_STEPS + 1 - prepare.MAX_STEPS_AHEAD))      # never more than 2 ahead
+
+
+def test_gpu_monitor_output():
+    text = "90, 36.0, 72.0\n100, 72.00, 72.00\n[N/A], [N/A], 72.0\n80, 5"
+    assert run.summarize_gpu(text) == (95.0, 75.0)
+    assert run.summarize_gpu("") == (None, None)
 
 
 class Mean(torch.nn.Module):
@@ -121,7 +163,7 @@ def make_loop(tmp_path, monkeypatch):
         """scores: {code marker: [score per seed or None]}; proposals: list of code strings."""
         args = SimpleNamespace(
             tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
-            baseline_seeds=3, recheck_every=100, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume, mlflow=False,
+            baseline=ROOT / "train.py", baseline_seeds=3, recheck_every=100, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume, mlflow=False,
         )
         queue, ran = iter(proposals), []
         monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))
@@ -151,25 +193,25 @@ def candidates(*names):
 
 def test_loop_spends_seeds_only_on_promising_ideas(make_loop):
     scores = {
-        "base": BASE, "worse": [0.49], "lucky": [0.60, 0.48], "small": [0.52, 0.51, 0.50, 0.51, 0.50],
-        "crash": [None], "good": GOOD,
+        "base": BASE, "worse": [0.48], "lucky": [0.60, 0.49], "crash": [None],
+        "modest": [0.505, 0.53, 0.53, 0.53, 0.53], "close": [0.535, 0.53, 0.53, 0.53, 0.52],
     }
-    lp = make_loop(scores, candidates("worse", "lucky", "small", "crash", "good") + [TRAIN_PY + "import os\n"])
+    lp = make_loop(scores, candidates("worse", "lucky", "crash", "modest", "close") + [TRAIN_PY + "import os\n"])
     lp.run()
     assert lp.state["noise_sd"] == pytest.approx(0.01)
     assert [e["status"] for e in lp.experiments] == [
-        "baseline", "discard", "discard", "discard", "crash", "keep", "rejected"]
-    assert [len(e["runs"]) for e in lp.experiments] == [3, 1, 2, 5, 0, 5, 0]
-    # The screening score 0.54 is not part of the result.
-    assert lp.state["best"] == "exp_005" and lp.best_scores() == [0.53] * 4
-    assert lp.experiments[5]["gain"] == pytest.approx(0.03)
-    assert (lp.best_dir / "train.py").read_text().endswith("# good\n")
+        "baseline", "discard", "discard", "crash", "keep", "discard", "rejected"]
+    assert [len(e["runs"]) for e in lp.experiments] == [3, 1, 2, 0, 5, 5, 0]
+    # The first seed, 0.505, is not part of the result.
+    assert lp.state["best"] == "exp_004" and lp.best_scores() == [0.53] * 4
+    assert lp.experiments[4]["gain"] == pytest.approx(0.03)
+    assert (lp.best_dir / "train.py").read_text().endswith("# modest\n")
 
 
 @pytest.mark.parametrize("later, status, best, seeds", [
     ([0.53, 0.52, 0.53, 0.52], "keep", "exp_001", 9),        # holds up: two rounds, then left alone
-    ([0.49, 0.50], "dropped", "exp_000", 7),                 # was luck
-    ([0.56, 0.52, 0.45, 0.46], "dropped", "exp_000", 9),     # all recheck seeds count, not only the last
+    ([0.44, 0.43], "dropped", "exp_000", 7),                 # was luck
+    ([0.56, 0.52, 0.36, 0.35], "dropped", "exp_000", 9),     # all fresh seeds count together
     ([None, None], "dropped", "exp_000", 5),                 # fails twice
 ])
 def test_kept_changes_are_rechecked(make_loop, later, status, best, seeds):
@@ -242,12 +284,16 @@ def test_a_crashed_baseline_is_not_kept(make_loop):
     assert [e["status"] for e in lp.experiments] == ["baseline"]
 
 
-def test_keep_threshold_scales_with_the_noise():
+def test_the_higher_average_wins_without_a_margin(monkeypatch):
     best = [0.5] * 10
-    fresh = [0.508] * decide.CONFIRM_SEEDS
-    assert decide.confirm(fresh, best, sd=0.005) == "keep"
-    assert decide.confirm(fresh, best, sd=0.02) == "discard"
-    assert decide.confirm(fresh[:-1], best, sd=0.005) == "more"
+    assert decide.passes_screen(0.501, best, sd=0.01) and not decide.passes_screen(0.499, best, sd=0.01)
+    assert decide.confirm([0.501] * 4, best, sd=0.01) == "keep"
+    assert decide.confirm([0.5] * 4, best, sd=0.01) == "discard"
+    assert decide.confirm([0.496], best, sd=0.01) == "more"
+    assert decide.confirm([0.494], best, sd=0.01) == "discard"          # clearly behind
+    assert decide.confirm([0.496] * 2, best, sd=0.01) == "discard"      # more seeds, less doubt
+    monkeypatch.setattr(decide, "STOP_SE", None)
+    assert decide.confirm([0.3] * 3, best, sd=0.01) == "more"
 
 
 # --- agent backends, against local stand-ins --------------------------------
@@ -384,6 +430,75 @@ def test_spending_never_passes_the_limit(runner, monkeypatch):
     assert len(calls) == int(1.0 / runner.worst_case) and runner.ledger.spent() <= 1.0
 
 
+def test_seeds_of_one_experiment_share_a_container_but_experiments_do_not(make_loop, runner, monkeypatch):
+    now, apps, open_apps = [0.0], [], []
+    monkeypatch.setattr(modal_runner.time, "monotonic", lambda: now[0])
+
+    @contextlib.contextmanager
+    def app_run():
+        apps.append([])
+        open_apps.append(1)
+        now[0] += 30   # container start
+        yield
+        open_apps.pop()
+
+    class Call:
+        def get(self, timeout):
+            now[0] += 310
+            return {"log": "", "result": '{"val_acc": 0.5, "train_seconds": 300}'}
+
+    class Function:
+        def spawn(self, code, budget, seed, overrides):
+            apps[-1].append(seed)
+            return Call()
+
+    monkeypatch.setattr(modal_runner.app, "run", app_run)
+    monkeypatch.setitem(modal_runner.FUNCTIONS, "L4", Function())
+    runner.ledger.max_usd = 100
+    results = []
+    with runner.series():
+        for seed in range(3):
+            results.append(runner.run("a", 300, seed, "x")[0])
+            now[0] += 2   # the container waits for the next seed and costs money
+    assert not open_apps
+    runner.run("b", 300, 0, "x")
+    assert apps == [[0, 1, 2], [0]]
+    assert [r["paid_seconds"] for r in results] == [340, 312, 312]
+    assert runner.ledger.spent() == pytest.approx((340 + 312 + 312 + 340) * modal_runner.usd_per_second("L4"), abs=1e-4)
+
+    lp = make_loop({"base": BASE}, [])
+    lp.modal = runner
+    entered = []
+
+    @contextlib.contextmanager
+    def series():
+        entered.append(len(lp.ran))
+        yield
+
+    monkeypatch.setattr(runner, "series", series)
+    lp.run()
+    assert entered == [0] and len(lp.ran) == 3
+
+
+def test_gpu_bench_counts_images(runner, monkeypatch):
+    sys.path.insert(0, str(ROOT / "tools"))
+    import gpu_bench
+
+    seen = []
+
+    def execute(code, budget, seed, overrides):
+        seen.append(list(overrides))
+        return modal_runner.execute(code, budget, seed, overrides, harness=str(ROOT), device="cpu")
+
+    monkeypatch.setattr(runner, "_call", execute)
+    runner.ledger.max_usd = 100
+    rows = list(gpu_bench.bench(runner, TRAIN_PY, [["BATCH_SIZE=64", "WIDTH=8"], ["NOPE=1"]], 1))
+    (_, result, speed, _), failed = rows
+    assert speed == pytest.approx(result["num_steps"] * 64 / result["train_seconds"]) and speed > 0
+    assert result["gpu_util"] is None and failed[1] is None
+    assert gpu_bench.batch_size(TRAIN_PY, []) == 128
+
+
 def test_interrupted_run_stays_booked_at_worst_case(runner, monkeypatch):
     def interrupted(*_):
         raise KeyboardInterrupt
@@ -428,7 +543,7 @@ def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
 
 @pytest.fixture
 def finished_loop(make_loop):
-    scores = {"base": BASE, "good": GOOD, "noise": [0.525], "bad": [0.30], "crash": [None]}
+    scores = {"base": BASE, "good": GOOD, "noise": [0.535, 0.53, 0.53, 0.525, 0.525], "bad": [0.30], "crash": [None]}
     lp = make_loop(scores, candidates("good", "noise", "bad", "crash") + [TRAIN_PY + "import os\n"])
     lp.run()
     return lp
@@ -446,7 +561,7 @@ def test_judge_compares_with_the_best_at_that_time(finished_loop):
 def test_leaderboard_shows_every_experiment_but_ranks_only_complete_ones(finished_loop, tmp_path):
     text = (tmp_path / "LEADERBOARD.md").read_text()   # written by the loop itself
     top, rest = text.split("### What worked")
-    assert "| 1 | 53.00 | 0.50 | 4 |" in top and "| 2 | 50.00 | 0.58 | 3 |" in top and "\n| 3 |" not in top
+    assert "| 1 | 53.00 | 0.50 | 4 |" in top and "| 2 | 52.75 | 0.50 | 4 |" in top and "| 3 | 50.00 | 0.58 | 3 |" in top and "\n| 4 |" not in top
     assert all(f"t/exp_00{i}" in rest for i in range(1, 6))
 
 

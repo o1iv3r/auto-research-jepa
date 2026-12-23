@@ -14,6 +14,7 @@ never touched; the best version is runs/<tag>/best/train.py.
 
 import argparse
 import ast
+import contextlib
 import csv
 import importlib.util
 import json
@@ -32,7 +33,8 @@ import prepare
 import tracking
 
 ROOT = Path(__file__).resolve().parent
-COLUMNS = ["exp", "status", "val_acc", "gain", "seeds", "train_loss", "steps", "params_k", "cost_usd", "title", "hypothesis"]
+COLUMNS = ["exp", "status", "val_acc", "gain", "seeds", "train_loss", "steps", "params_k", "gpu_util",
+           "gpu_power", "cost_usd", "title", "hypothesis"]
 ALLOWED_IMPORTS = {
     "torch", "numpy", "math", "random", "time", "copy", "itertools", "functools", "collections",
     "dataclasses", "contextlib", "typing", "__future__",
@@ -100,6 +102,7 @@ def summary(entry):
         "gain": "" if entry["gain"] is None else f"{entry['gain']:+.4f}",
         "train_loss": mean("train_loss", ".4f"),
         "steps": mean("num_steps", ".0f"), "params_k": mean("encoder_params_k", ".0f"),
+        "gpu_util": mean("gpu_util", ".0f"), "gpu_power": mean("gpu_power", ".0f"),
         "cost_usd": "" if entry["cost_usd"] is None else f"{entry['cost_usd']:.3f}",
         "title": entry["title"], "hypothesis": entry["hypothesis"],
     }
@@ -210,6 +213,10 @@ class Loop:
         if values and entry["parent"]:
             entry["gain"] = entry["score"] - decide.mean(scores(self.entry(entry["parent"])))
 
+    def series(self):
+        """Seeds of one experiment share a GPU container. It never idles while the agent thinks."""
+        return self.modal.series() if self.modal else contextlib.nullcontext()
+
     def evaluate(self, entry):
         """
         Apply the keep rule in decide.py. It only looks at the seeds on record, so an interrupted
@@ -223,7 +230,7 @@ class Loop:
         best = scores(self.entry(entry["parent"]))
         if not entry["runs"] and not self.train(entry, "screen"):
             return "crash"
-        if not decide.passes_screen(entry["runs"][0]["val_acc"], best):
+        if not decide.passes_screen(entry["runs"][0]["val_acc"], best, self.state["noise_sd"]):
             return "discard"
         while (action := decide.confirm(scores(entry), best, self.state["noise_sd"])) == "more":
             if not self.train(entry, "confirm"):
@@ -249,7 +256,8 @@ class Loop:
         if entry["status"] == "running":
             if entry["parent"] is None:
                 print(f"Baseline: {self.args.baseline_seeds} seeds, {self.args.budget:.0f}s each", flush=True)
-            status = self.evaluate(entry)
+            with self.series():
+                status = self.evaluate(entry)
             if entry["parent"] is None:
                 if status == "crash":
                     self.experiments.pop()   # so that a fixed train.py is used next time
@@ -275,7 +283,7 @@ class Loop:
                 print(f"MLflow logging failed, runs.json is complete: {type(e).__name__}: {e}", flush=True)
 
     def recheck(self):
-        """Every few experiments, run a kept change with new seeds. Go back to its parent if the gain is gone."""
+        """Every few experiments, give the best new seeds, which count. Go back to its parent if the gain is gone."""
         entry = self.entry(self.state["best"])
         if entry["parent"] is None:
             return
@@ -289,12 +297,13 @@ class Loop:
         print(f"Rechecking {entry['exp']} with new seeds", flush=True)
         fresh = lambda: [r["val_acc"] for r in entry["runs"] if r["role"] == "recheck"]
         crashed = False
-        while not crashed and len(fresh()) < len(rounds) * decide.RECHECK_SEEDS:
-            # It ran before, so give a failure that has nothing to do with the code a second chance.
-            crashed = not self.train(entry, "recheck") and not self.train(entry, "recheck")
+        with self.series():
+            while not crashed and len(fresh()) < len(rounds) * decide.RECHECK_SEEDS:
+                # It ran before, so give a failure that has nothing to do with the code a second chance.
+                crashed = not self.train(entry, "recheck") and not self.train(entry, "recheck")
         entry["rechecks_done"] = len(rounds)
         self.rate(entry)
-        if crashed or not decide.survives_recheck(fresh(), scores(self.entry(entry["parent"]))):
+        if crashed or not decide.survives_recheck(scores(entry), scores(self.entry(entry["parent"]))):
             entry["status"] = "dropped"
             self.state["best"] = entry["parent"]
         self.save()
@@ -317,13 +326,13 @@ class Loop:
     def situation(self):
         best = self.best_scores()
         sd = self.state["noise_sd"]
-        needed = decide.threshold(sd, decide.CONFIRM_SEEDS, len(best))
         return (
             f"Hardware: {self.state['hardware']}. Time budget: {self.args.budget:.0f}s of training.\n"
             f"Current best: {self.state['best']} with val_acc {decide.mean(best):.4f}, average of {len(best)} seeds.\n"
             f"Noise: the standard deviation of a single seed is {sd:.4f}.\n"
-            f"A change is dropped if its first seed does not beat the best. Otherwise it is judged on up to "
-            f"{decide.CONFIRM_SEEDS} fresh seeds and has to gain about {needed:.4f} to be kept.\n"
+            f"A change is dropped if its first seed is below {decide.mean(best) - decide.SCREEN_SE * sd:.4f}. Otherwise "
+            f"it gets up to {decide.CONFIRM_SEEDS} fresh seeds, fewer if it falls clearly behind, and is kept if their average is above the best's.\n"
+            "So a small gain in the table may still be luck.\n"
             "In results.tsv, `gain` is against the best at that time. Status `dropped` means that a kept "
             "change lost its gain when it was rechecked with new seeds."
         )
@@ -355,10 +364,15 @@ class Loop:
         self.finish()
         return True
 
+    def paid_time(self):
+        """Share of the paid GPU seconds of this run that went into training, or None."""
+        runs = [r for e in self.experiments for r in e["runs"] if r.get("paid_seconds")]
+        return sum(r["train_seconds"] for r in runs) / sum(r["paid_seconds"] for r in runs) if runs else None
+
     def run(self):
         self.load()
         if not self.experiments:
-            self.add(agents.Proposal((ROOT / "train.py").read_text(), "unmodified train.py", ""))
+            self.add(agents.Proposal(self.args.baseline.read_text(), f"unmodified {self.args.baseline.name}", ""))
         if self.experiments[-1]["status"] == "running":   # the baseline, or one that was interrupted
             self.finish()
 
@@ -386,6 +400,7 @@ def main():
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     p.add_argument("--experiments", type=int, default=10, help="experiments to run before stopping")
     p.add_argument("--budget", type=float, default=prepare.TIME_BUDGET, help="training seconds per run")
+    p.add_argument("--baseline", type=Path, default=ROOT / "train.py", help="starting point of a new run")
     p.add_argument("--baseline-seeds", type=int, default=10, help="seeds of the baseline, which also measure the noise")
     p.add_argument("--recheck-every", type=int, default=5, help="experiments between rechecks of a kept change")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
@@ -423,6 +438,8 @@ def main():
     finally:
         if lp.modal:
             print(f"Modal this month: ${lp.modal.ledger.spent():.2f} of ${args.max_usd:.2f} (upper estimate)")
+            if share := lp.paid_time():
+                print(f"Training was {share:.0%} of the paid GPU time in this run, the rest was startup and probes")
 
 
 if __name__ == "__main__":

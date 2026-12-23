@@ -14,7 +14,10 @@ import importlib.util
 import json
 import math
 import resource
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -33,6 +36,65 @@ def load_train_module(path, overrides):
             raise SystemExit(f"--set {name}: no such hyperparameter in {path}")
         setattr(module, name, ast.literal_eval(value))
     return module
+
+
+def warm_up(device):
+    """One tiny training step, so that loading libraries is not part of the first run's budget."""
+    layer = torch.nn.Conv2d(3, 8, 3).to(device)
+    opt = torch.optim.AdamW(layer.parameters())
+    with torch.autocast(device.type, dtype=torch.bfloat16):
+        loss = layer(torch.zeros(2, 3, 32, 32, device=device)).square().mean()
+    loss.backward()
+    opt.step()
+
+
+class GpuMonitor:
+    """
+    Samples the GPU twice a second while training, with nvidia-smi in its own process.
+
+    Utilization is the share of time in which the GPU did anything at all, so a tiny model can
+    show 90%. Power as a share of the limit says more about how much of the GPU was used.
+    """
+
+    def __init__(self, device):
+        self.enabled = device.type == "cuda" and shutil.which("nvidia-smi") is not None
+
+    def __enter__(self):
+        if self.enabled:
+            self.out = tempfile.TemporaryFile("w+")
+            self.process = subprocess.Popen(
+                ["nvidia-smi", "--query-gpu=utilization.gpu,power.draw,power.limit",
+                 "--format=csv,noheader,nounits", "--loop-ms=500", "--id=0"],
+                stdout=self.out, stderr=subprocess.DEVNULL,
+            )
+        return self
+
+    def __exit__(self, *_):
+        if self.enabled:
+            self.process.terminate()
+            self.process.wait()
+
+    def averages(self):
+        """(utilization, power) in percent, None where the GPU does not report it."""
+        if not self.enabled:
+            return None, None
+        self.out.seek(0)
+        return summarize_gpu(self.out.read())
+
+
+def summarize_gpu(text):
+    used, power = [], []
+    for line in text.splitlines():
+        try:
+            fields = [float(v) for v in line.split(",")]
+        except ValueError:   # "[N/A]", or a line cut off at the end
+            continue
+        if len(fields) == 3:
+            used.append(fields[0])
+            power.append(100 * fields[1] / fields[2])
+    if not used:
+        return None, None
+    return round(sum(used) / len(used), 1), round(sum(power) / len(power), 1)
 
 
 def main():
@@ -56,22 +118,26 @@ def main():
 
     curve, losses = [], []
 
-    def on_report(task, encoder, loss, elapsed):
-        if not math.isfinite(loss):
-            raise ValueError(f"loss is {loss} at step {task.steps}")
-        losses.append(loss)
-        if task.steps % 50 == 0:
-            print(f"step {task.steps:6d}  {elapsed:6.1f}s  loss {loss:.4f}", flush=True)
+    def on_report(task, encoder, new_losses, elapsed):
+        for loss in new_losses:
+            losses.append(loss)
+            if not math.isfinite(loss):
+                raise ValueError(f"loss is {loss} at step {len(losses)}")
+        print(f"step {task.steps:6d}  {elapsed:6.1f}s  loss {loss:.4f}", flush=True)
         if args.target and len(curve) < args.probes - 1 and elapsed >= args.budget * (len(curve) + 1) / args.probes:
             acc = prepare.linear_probe(encoder, train_set, heldout)
             curve.append((round(elapsed, 1), round(acc, 4)))
             print(f"probe at {elapsed:.1f}s: {acc:.4f}", flush=True)
 
+    warm_up(device)
     torch.manual_seed(args.seed)
     task = prepare.Task(train_set[0], device, args.budget, on_report)
     task.start_clock()
-    encoder = module.train(task)
-    train_seconds = task.elapsed()
+    with GpuMonitor(device) as gpu:
+        encoder = module.train(task)
+        train_seconds = task.elapsed(exact=True)
+    task.flush(encoder)
+    gpu_util, gpu_power = gpu.averages()
     if train_seconds > args.budget * prepare.BUDGET_TOLERANCE + 2:
         raise SystemExit(f"invalid run: trained {train_seconds:.1f}s with a budget of {args.budget:.0f}s")
 
@@ -90,6 +156,8 @@ def main():
         "num_steps": task.steps,
         "encoder_params_k": round(sum(q.numel() for q in encoder.parameters()) / 1e3, 1),
         "peak_memory_mb": round(peak_mb),
+        "gpu_util": gpu_util,
+        "gpu_power": gpu_power,
         "seed": args.seed,
         "device": str(device),
     }

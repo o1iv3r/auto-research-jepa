@@ -8,6 +8,7 @@ The limit here is the second brake. The first is the workspace budget you set at
 https://modal.com/settings/usage, which Modal enforces even if this code is wrong.
 """
 
+import contextlib
 import json
 import time
 from datetime import datetime, timezone
@@ -21,6 +22,7 @@ MEMORY_MB = 8192
 MAX_BUDGET = 600       # longest training budget per run, in seconds
 RUN_LIMIT = 1200       # Modal kills a run after this many seconds
 STARTUP_LIMIT = 300    # and a container that has not started after this many
+IDLE_LIMIT = 10        # a container that waited this long for the next seed is stopped
 CALL_LIMIT = RUN_LIMIT + STARTUP_LIMIT   # we cancel after this, whatever happened
 
 # USD per second, from https://modal.com/pricing on 2026-12-22. Check them now and then.
@@ -50,14 +52,14 @@ LIMITS = dict(
     startup_timeout=STARTUP_LIMIT,
     retries=0,
     max_containers=1,
-    single_use_containers=True,   # no idle container after a run
+    scaledown_window=IDLE_LIMIT,
     block_network=True,
     restrict_modal_access=True,
     allow_pickle=False,
 )
 
 
-def execute(code, budget, seed, harness="/harness", device="cuda"):
+def execute(code, budget, seed, overrides=(), harness="/harness", device="cuda"):
     """Runs inside the container: one run.py process, its log and its result."""
     import subprocess
     import sys
@@ -68,6 +70,7 @@ def execute(code, budget, seed, harness="/harness", device="cuda"):
         train.write_text(code)
         command = [sys.executable, f"{harness}/run.py", "--train", str(train), "--budget", str(budget),
                    "--seed", str(seed), "--device", device, "--json", str(out)]
+        command += [part for item in overrides for part in ("--set", item)]
         try:
             done = subprocess.run(command, cwd=harness, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   text=True, timeout=budget * 1.5 + 200)
@@ -80,13 +83,13 @@ def execute(code, budget, seed, harness="/harness", device="cuda"):
 
 
 @app.function(gpu="L4", **LIMITS)
-def run_l4(code: str, budget: float, seed: int):
-    return execute(code, budget, seed)
+def run_l4(code: str, budget: float, seed: int, overrides: list[str]):
+    return execute(code, budget, seed, overrides)
 
 
 @app.function(gpu="A10", **LIMITS)
-def run_a10(code: str, budget: float, seed: int):
-    return execute(code, budget, seed)
+def run_a10(code: str, budget: float, seed: int, overrides: list[str]):
+    return execute(code, budget, seed, overrides)
 
 
 FUNCTIONS = {"L4": run_l4, "A10": run_a10}
@@ -143,32 +146,64 @@ class Ledger:
 class ModalRunner:
     def __init__(self, gpu, ledger):
         self.gpu, self.ledger = gpu, ledger
-        self.worst_case = CALL_LIMIT * usd_per_second(gpu)
+        self.worst_case = (CALL_LIMIT + IDLE_LIMIT) * usd_per_second(gpu)
+        self._stack = None       # open during a series
+        self._app_open = False
+        self._last_end = None    # end of the previous run of the series
 
-    def _call(self, code, budget, seed):
+    @contextlib.contextmanager
+    def series(self):
+        """
+        Runs inside this block share one container, so only the first pays for its start.
+
+        Use it for several seeds of the same code only: the next candidate must not find anything
+        the previous one left behind. Leaving the block stops the app and with it the container.
+        """
+        try:
+            with contextlib.ExitStack() as self._stack:
+                yield
+        finally:
+            self._stack, self._app_open, self._last_end = None, False, None
+
+    def _call(self, code, budget, seed, overrides):
         """Run on Modal. Returns the container's answer, or None if it hit the time limit."""
-        with app.run():   # leaving this block stops the app and with it any running container
-            call = FUNCTIONS[self.gpu].spawn(code, budget, seed)
-            try:
-                return call.get(timeout=CALL_LIMIT)
-            except modal.exception.FunctionTimeoutError:
-                return None
-            except (TimeoutError, modal.exception.TimeoutError):
-                raise RunnerError(f"no answer from Modal within {CALL_LIMIT}s, maybe no {self.gpu} was free")
+        if not self._app_open:
+            self._stack.enter_context(app.run())
+            self._app_open = True
+        call = FUNCTIONS[self.gpu].spawn(code, budget, seed, list(overrides))
+        try:
+            return call.get(timeout=CALL_LIMIT)
+        except modal.exception.FunctionTimeoutError:
+            return None
+        except (TimeoutError, modal.exception.TimeoutError):
+            raise RunnerError(f"no answer from Modal within {CALL_LIMIT}s, maybe no {self.gpu} was free")
 
-    def run(self, code, budget, seed, note):
+    def run(self, code, budget, seed, note, overrides=()):
+        if self._stack is None:
+            with self.series():
+                return self._run(code, budget, seed, note, overrides)
+        return self._run(code, budget, seed, note, overrides)
+
+    def _run(self, code, budget, seed, note, overrides):
         """Returns (result dict or None if the candidate failed, log text)."""
         entry = self.ledger.book(self.worst_case, note)
         started = time.monotonic()
+        if self._last_end is not None:   # the container also cost money while it waited for this run
+            started = max(self._last_end, started - IDLE_LIMIT)
         try:
-            answer = self._call(code, budget, seed)
+            answer = self._call(code, budget, seed, overrides)
         except modal.exception.AuthError as e:
             self.ledger.correct(entry, 0.0)   # nothing was started
             raise RunnerError(f"not logged in to Modal, run `uv run modal setup` ({e})")
         except (modal.exception.Error, OSError) as e:
             raise RunnerError(f"Modal: {type(e).__name__}: {e}")
         # Wall clock includes queueing and startup, so this is an upper estimate.
-        self.ledger.correct(entry, (time.monotonic() - started) * usd_per_second(self.gpu))
+        self._last_end = time.monotonic()
+        paid = self._last_end - started
+        self.ledger.correct(entry, paid * usd_per_second(self.gpu))
         if answer is None:
             return None, "killed: Modal time limit\n"
-        return (json.loads(answer["result"]) if answer["result"] else None), answer["log"]
+        result = json.loads(answer["result"]) if answer["result"] else None
+        if result:
+            result["paid_seconds"] = round(paid, 1)
+        return result, answer["log"]

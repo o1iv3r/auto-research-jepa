@@ -66,15 +66,34 @@ independent brakes. Set the first one before the first run:
 
 ```bash
 uv run modal setup                                                     # log in, once
-uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: GPU test and noise
+uv run tools/gpu_bench.py --max-usd 2                                  # which GPU and model size, well under $1
+uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: noise
 uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10 --resume   # with the agent
 ```
 
 An L4 with 2 CPU cores and 8 GB of memory costs about $0.90 per hour, so a 5-minute run is roughly
-$0.10 including startup and the probe. The worst case booked per run is $0.37: every run has a hard
-time limit, no retries, one container at a time, and no container stays idle. Modal also bills for
+$0.10 including startup and the probe. The worst case booked per run is $0.38: every run has a hard
+time limit, no retries, one container at a time, and a container without work stops after 10 seconds. Modal also bills for
 building the image, once per change of the dependencies. The spending record is
 `runs/modal_spend.json`; deleting it resets the loop's limit, not Modal's.
+
+### Getting the most out of the paid time
+
+- **No GPU while the agent thinks.** A container only runs during training runs.
+- **One start per experiment.** All seeds of one experiment share a container, so only the first pays
+  for the start. The next experiment gets a fresh one and cannot find leftovers of the last.
+- **No waiting for the CPU.** All images are in GPU memory and augmented there. The CPU queues up to two
+  steps ahead, and losses are fetched every 50 steps or 5 seconds instead of after each step.
+- **A model that fills the GPU.** `train.py` is sized for a CPU and will leave a GPU mostly unused. Run
+  `tools/gpu_bench.py` first: it compares model and batch sizes on L4 and A10 by speed, GPU use and
+  images per dollar. Save the settings you pick as a copy of `train.py` and start the loop with
+  `--baseline my_gpu_train.py`. The agent can go on from there.
+- **Numbers for every run.** `gpu_util` is the share of time the GPU did anything, `gpu_power` its power
+  draw as a share of the limit, which says more about how much of it was used. Both are in
+  `results.tsv` for the agent. At the end the loop prints how much of the paid time was training.
+
+Several runs at once on one GPU would also raise its use, but each would then get less training in its
+5 minutes, and the result would depend on its neighbours. A larger model uses the GPU without that.
 
 The container has no network and no credentials, so the agent's code is better isolated there than
 on your own machine.
@@ -143,7 +162,7 @@ the next upload fills the gaps.
   (32x32) and local (16x16) views it wants, not how they are drawn.
 - **Probe.** Logistic regression on standardized features, solved with L-BFGS, no tuning and no
   seed. At most 512 features, so width alone cannot buy score.
-- **Decision.** A change is kept only if its gain is clear of the measured noise, see below.
+- **Decision.** A change is kept if its average over fresh seeds is higher than that of the best, see below.
 - **Wall clock is part of the task.** Scores are only comparable on the same hardware with
   nothing else running. The loop refuses to mix settings within one tag.
 - **Safety.** The agent has file tools in a throwaway directory and no shell. The loop rejects
@@ -152,33 +171,45 @@ the next upload fills the gaps.
 
 ## When a change is kept
 
-Two seeds of the same code differ by more than many real improvements. So the loop measures that
-noise first and only spends extra runs on ideas that could reach the top. The rule is in `decide.py`:
+New ideas and the current best are treated alike: the higher average wins. The rule is in `decide.py`:
 
 1. **Measure.** The baseline runs with 10 seeds (`--baseline-seeds`). Their standard deviation is the
-   noise of one seed, and every threshold follows from it.
-2. **Screen.** An idea gets one seed. If that does not beat the average of the current best, it is dropped.
-3. **Confirm.** Otherwise it gets up to 4 fresh seeds. The screening seed no longer counts, because it
-   was picked for being high. The idea is dropped as soon as the fresh seeds average no gain, and kept
-   if after all 4 the gain is at least 1.64 standard errors. With 0.77 points of noise that is 0.75
-   points against a best with 10 seeds and 0.89 against one with 4.
-4. **Recheck.** After every 5 further experiments (`--recheck-every`) the current best gets 2 new seeds,
-   at most twice. If the recheck seeds show no gain over the version it replaced, it is dropped and that
-   version is the best again.
+   noise of one seed.
+2. **Screen.** An idea gets one seed. It is dropped if that does not reach the average of the current best.
+3. **Confirm.** Otherwise it gets 4 fresh seeds. If their average is above that of the best, it is the new
+   best. It is dropped before that if the fresh seeds average more than half a standard error below. The first seed does not count, because it had to be high enough to get here.
+4. **Recheck.** After every 5 further experiments (`--recheck-every`) the best gets 2 new seeds, at most
+   twice. They count towards its average. If that is no longer above the average of the version it
+   replaced, that version is the best again.
 
-What to expect, from `uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline
-runs:
+This keeps some changes that do nothing, in return for finding more small gains. From
+`uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline runs:
 
-| True gain of an idea | Kept | Still kept after rechecks | Runs per idea |
+| True gain of an idea | Kept | Runs per idea |
+|---|---|---|
+| -1 point | 1% | 1.2 |
+| -0.5 points | 7% | 1.6 |
+| none | 25% | 2.5 |
+| +0.5 points | 56% | 3.5 |
+| +1 point | 81% | 4.3 |
+
+Two settings in `decide.py` control how fast ideas are dropped: `SCREEN_SE` is how far below the best the
+first seed may be, `STOP_SE` ends the confirmation early. A more patient rule finds more of the small
+gains (78% at +0.5 points) but tries fewer ideas for the same money. Simulated true gain in points
+after 200 training runs, for three guesses at how good the agent's ideas are:
+
+| Rule | Many good ideas | Some | Few |
 |---|---|---|---|
-| -1 point | 0% | 0% | 1.1 |
-| none | 3% | 2% | 2.2 |
-| +0.5 points | 22% | 18% | 3.3 |
-| +1 point | 62% | 60% | 4.3 |
-| +2 points | 99% | 99% | 5.0 |
+| as set (`SCREEN_SE = 0`, `STOP_SE = 0.5`) | 20.3 | 7.2 | 2.0 |
+| `SCREEN_SE = 1`, `STOP_SE = 1` | 16.8 | 5.9 | 1.7 |
+| `SCREEN_SE = 1`, `STOP_SE = None` | 14.4 | 4.7 | 1.4 |
 
-After the baseline of a real run, `uv run tools/simulate_keep_rule.py --tag gpu1` gives this table for
-the noise measured there. The simulation assumes the same noise for every version.
+Compare the rows, not the absolute numbers: they rest on made-up ideas whose gains simply add up. If
+asking the agent costs as much as several runs (`--idea-cost`), the rules come closer together. The
+score of the best is too high by about 0.2 to 0.5 points in these simulations, because winners
+are partly lucky. The test set gives the honest number at the end.
+
+After the baseline of a real run, use `--tag gpu1` instead of `--sd` for the noise measured there.
 
 ## Why the probe and not the LeJEPA loss
 
