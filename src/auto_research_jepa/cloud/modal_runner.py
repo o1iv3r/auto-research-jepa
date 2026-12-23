@@ -34,7 +34,8 @@ MEMORY_PRICE = 0.00000222  # per GiB
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .uv_sync(str(ROOT))
+    # The CUDA build of PyTorch. The project's default is the CPU build, see pyproject.toml.
+    .uv_sync(str(ROOT), groups=["gpu"], extra_options="--no-group cpu --no-group dev")
     .env({"JEPA_CACHE": "/data"})
     # Only data.py goes in before the download, so that other changes do not repeat it.
     .add_local_file(BENCHMARK / "data.py", "/build/data.py", copy=True)

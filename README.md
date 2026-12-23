@@ -14,7 +14,9 @@ What to do next, starting with the first GPU run: [`TODO.md`](TODO.md).
 
 ## Quick start
 
-Needs [uv](https://docs.astral.sh/uv/). Runs on CPU or one NVIDIA GPU, picked automatically.
+Needs [uv](https://docs.astral.sh/uv/). `uv sync` installs the CPU build of PyTorch; the Modal image gets the
+CUDA build. To use a local NVIDIA GPU, run `uv sync --no-group cpu --group gpu` instead and add `--no-sync` to
+every `uv run`, which would otherwise switch back to the CPU build.
 
 ```bash
 uv sync
