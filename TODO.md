@@ -82,3 +82,19 @@ attempts. Steps marked with * need new code.
       scaling, propose it to the LeJEPA project.
 
 The assumptions behind this list are in the last chapter of [`docs/index.html`](docs/index.html).
+
+## 4. Publish the explainer with GitHub Pages
+
+On a free GitHub account, Pages needs a public repository. Paid plans also serve it from a private one, but
+the page itself is public either way. The page is ready in `docs/`: plain files, no build step.
+
+- [ ] **Check for anything private before going public.** This exposes the full commit history, not only the
+      current files. On 23 December 2026 a pattern search of all commits found no keys, tokens or personal
+      email addresses. Look again at what was added since, above all `results/`. Commit messages and pull
+      requests also contain links to Claude sessions and to the project thread.
+- [ ] **Add a license.** Without one, others may read the code but not reuse it. The page also shows 480 small
+      photos from CIFAR-10, credited in its references.
+- [ ] **Make the repository public:** Settings > General > Danger Zone > Change repository visibility.
+- [ ] **Turn on Pages:** [Settings > Pages](https://github.com/o1iv3r/auto-research-jepa/settings/pages), source
+      "Deploy from a branch", branch `main`, folder `/docs`, then Save.
+- [ ] **Open the page** at <https://o1iv3r.github.io/auto-research-jepa/> and add the link to the top of the README.
