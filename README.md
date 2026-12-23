@@ -10,8 +10,6 @@ trained without labels. The baseline is [LeJEPA](https://arxiv.org/abs/2511.0854
 New to JEPAs? [`docs/index.html`](docs/index.html) explains the method and this setup with interactive
 figures. Open it in a browser, no server needed. `tools/record_explainer.py` recorded the training runs it shows.
 
-What to do next, starting with the first GPU run: [`TODO.md`](TODO.md).
-
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/). `uv sync` installs the CPU build of PyTorch; the Modal image gets the
@@ -19,6 +17,8 @@ CUDA build. To use a local NVIDIA GPU, run `uv sync --no-group cpu --group gpu` 
 every `uv run`, which would otherwise switch back to the CPU build.
 
 ```bash
+git clone https://github.com/o1iv3r/auto-research-jepa
+cd auto-research-jepa
 uv sync
 uv run jepa-prepare                             # download CIFAR-10, about 145 MB
 uv run jepa-run                                 # one 5-minute experiment with experiment/train.py
@@ -60,7 +60,7 @@ uv run jepa-loop --tag dec22 --proposal experiment/my_train.py --title "wider st
 ## Train on a Modal GPU with a hard spending limit
 
 The agent runs on your machine, only the training runs on [Modal](https://modal.com). There are two
-independent brakes. Set the first one before the first run:
+independent brakes. Set the first one before the first run, it holds even if the code here is wrong:
 
 1. **Modal's own cap.** Create an account, then set a Workspace budget at
    [Usage & Billing](https://modal.com/settings/usage). Modal calls it the
@@ -71,18 +71,48 @@ independent brakes. Set the first one before the first run:
    month. Every run is booked at its worst case before it starts and corrected to its real length
    afterwards. If the next step could pass the limit, the loop stops before asking the agent.
 
-```bash
-uv run modal setup                                                     # log in, once
-uv run tools/gpu_bench.py --max-usd 2                                  # which GPU and model size, well under $1
-uv run jepa-loop --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: noise
-uv run jepa-loop --tag gpu1 --modal --max-usd 20 --experiments 10 --resume   # with the agent
-```
+### First GPU runs
 
-An L4 with 2 CPU cores and 8 GB of memory costs about $0.90 per hour, so a 5-minute run is roughly
-$0.10 including startup and the probe. The worst case booked per run is $0.38: every run has a hard
-time limit, no retries, one container at a time, and a container without work stops after 10 seconds. Modal also bills for
-building the image, once per change of the dependencies. The spending record is
-`runs/modal_spend.json`; deleting it resets the loop's limit, not Modal's.
+You need the [quick start](#quick-start) without the CIFAR-10 download, and Claude Code or an API key as described in
+[Run the agent](#run-the-agent). `experiment/train_a10.py` is a baseline sized for an A10. The costs are estimates.
+
+1. **Connect Modal.** The login stays on your machine.
+
+   ```bash
+   uv run modal setup
+   ```
+
+2. **Compare GPUs and model sizes** (optional, about $0.15). The A10 costs about 28% more per hour than the L4,
+   so it has to be at least that much faster. Do not choose by the accuracy after 30 seconds, it is too short for large
+   models: repeat the best sizes with `--budget 300 --only 1 2 3`. For other settings, change `WIDTH`, `STEM_STRIDE` and
+   `BATCH_SIZE` in a copy of `train.py` and pass it as `--baseline` below.
+
+   ```bash
+   uv run tools/gpu_bench.py --max-usd 2
+   ```
+
+3. **Measure the noise**: ten runs of the baseline, about $1.
+
+   ```bash
+   uv run jepa-loop --tag gpu1 --modal --gpu A10 --max-usd 3 --experiments 0 --baseline experiment/train_a10.py
+   uv run tools/simulate_keep_rule.py --tag gpu1      # what the keep rule finds and misses at this noise
+   ```
+
+4. **Try one experiment with the agent**, look at the result, then let it run.
+
+   ```bash
+   uv run jepa-loop --tag gpu1 --modal --gpu A10 --max-usd 5 --experiments 1 --resume
+   uv run jepa-loop --tag gpu1 --modal --gpu A10 --max-usd 20 --experiments 10 --resume
+   ```
+
+5. **Save the record**, see [See what worked](#see-what-worked).
+
+With 2 CPU cores and 8 GB of memory, an L4 costs about $0.90 per hour and an A10 about $1.15, so a 5-minute run is
+roughly $0.10 on either, including startup and the probe. The worst case booked per run is $0.38 on an L4 and $0.48 on
+an A10: every run has a hard time limit, no retries, one container at a time, and a container without work stops after
+10 seconds. Waiting for a free GPU is not counted, except for the last seconds. If none is free for 25 minutes, the
+command stops; try the other GPU type. Modal also bills for building the image, once per change of the dependencies. The
+spending record is `runs/modal_spend.json`; deleting it resets the loop's limit, not Modal's.
 
 ### Getting the most out of the paid time
 
@@ -91,10 +121,8 @@ building the image, once per change of the dependencies. The spending record is
   for the start. The next experiment gets a fresh one and cannot find leftovers of the last.
 - **No waiting for the CPU.** All images are in GPU memory and augmented there. The CPU queues up to two
   steps ahead, and losses are fetched every 50 steps or 5 seconds instead of after each step.
-- **A model that fills the GPU.** `experiment/train.py` is sized for a CPU and will leave a GPU mostly unused. Run
-  `tools/gpu_bench.py` first: it compares model and batch sizes on L4 and A10 by speed, GPU use and
-  images per dollar. Save the settings you pick as a copy of `train.py` and start the loop with
-  `--baseline experiment/my_gpu_train.py`. The agent can go on from there.
+- **A model that fills the GPU.** `experiment/train.py` is sized for a CPU and leaves an A10 more than half idle.
+  `experiment/train_a10.py` keeps it fully busy and reached 78.7% in 5 minutes (one seed).
 - **Numbers for every run.** `gpu_util` is the share of time the GPU did anything, `gpu_power` its power
   draw as a share of the limit, which says more about how much of it was used. Both are in
   `results.tsv` for the agent. At the end the loop prints how much of the paid time was training.
@@ -155,6 +183,7 @@ the next upload fills the gaps.
 ```
 experiment/
 ├── train.py                 FREE: the model and its training, the only file the agent edits
+├── train_a10.py             the same with settings for a Modal A10, to start from with --baseline
 └── program.md               the agent's instructions, edited by you
 src/auto_research_jepa/
 ├── benchmark/               FIXED: changing it makes old and new scores incomparable
@@ -283,13 +312,7 @@ encoder of an earlier, similar shape scored about 0.42. `experiment/train.py` is
 first real run starts from scratch; the best version is
 [`results/dryrun-cpu/best_train.py`](results/dryrun-cpu/best_train.py).
 
-## Moving to a GPU
-
-Neither CUDA nor the Modal connection has been run for real yet. The tests cover the spending limit
-and the code that runs in the container, but not Modal itself. The baseline is sized for a
-CPU, so start with something like `--set WIDTH=64 --set STEM_STRIDE=1 --set BLOCKS=2` and make the
-version that works the new `experiment/train.py` before starting a loop. For scale, EB-JEPA reports 91% on
-CIFAR-10 with a ResNet-18 after 300 epochs.
+For scale, EB-JEPA reports 91% on CIFAR-10 with a ResNet-18 after 300 epochs.
 
 ## Credits
 

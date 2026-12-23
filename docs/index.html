@@ -192,7 +192,7 @@ uv run jepa-run --target 0.60</pre></div>
 <div class="cmd"><p>Continue after an interruption. Every finished run is on record in <code>runs/first/runs.json</code>, so only the one that was cut off starts again:</p><pre>uv run jepa-loop --tag first --resume --experiments 10</pre></div>
 <div class="cmd"><p>After every experiment the loop also rewrites <code>LEADERBOARD.md</code>, which lists the best versions, what worked and what did not. For loss curves and code comparisons, log to a local MLflow database:</p><pre>uv run --extra mlflow jepa-loop --tag second --mlflow</pre></div>
 <div class="cmd"><p>Train on a rented Modal GPU, and stop before this month’s spending passes 20 dollars. The baseline is too small to fill a GPU, so first compare model sizes, then save the settings you pick as a copy of <code>train.py</code>:</p><pre>uv run tools/gpu_bench.py --max-usd 2
-uv run jepa-loop --tag gpu1 --modal --max-usd 20 --baseline experiment/my_gpu_train.py</pre></div>
+uv run jepa-loop --tag gpu1 --modal --gpu A10 --max-usd 20 --baseline experiment/train_a10.py</pre></div>
 <h2 id="status">11. Current status</h2>
 <p>As of 23 December 2026 the loop, the baseline and the CPU dry run work. The current keep rule has only been simulated and covered by tests so far. Two things have not happened yet: a run on a real GPU, and a run in which the agent chooses its own experiments from start to finish. The baseline is also sized for a CPU. For scale, EB-JEPA reports 91% on CIFAR-10 with a larger network after 300 epochs.<sup><a href="#r5">5</a></sup></p></div>
 <div class="col"><h2 id="limits">12. Assumptions and limits</h2>
