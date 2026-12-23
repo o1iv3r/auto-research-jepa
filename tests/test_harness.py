@@ -15,9 +15,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import agents
+import leaderboard
 import loop
 import modal_runner
 import prepare
+import tracking
 import train
 
 CPU = torch.device("cpu")
@@ -118,7 +120,7 @@ def make_loop(tmp_path, monkeypatch):
         """scores: {code marker: [score per seed or None]}; proposals: list of code strings."""
         args = SimpleNamespace(
             tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
-            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume,
+            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume, mlflow=False,
         )
         queue = iter(proposals)
         monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))
@@ -372,3 +374,54 @@ def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
     with pytest.raises(SystemExit):
         loop.main()
     assert message in capsys.readouterr().err
+
+
+# --- leaderboard and MLflow --------------------------------------------------
+
+
+@pytest.fixture
+def finished_loop(make_loop):
+    scores = {
+        "base": [0.50, 0.50], "good": [0.55, 0.53], "noise": [0.545, 0.54], "bad": [0.30, 0.30], "crash": [None],
+    }
+    codes = [TRAIN_PY + f"# {m}\n" for m in ("good", "noise", "bad", "crash")] + [TRAIN_PY + "import os\n"]
+    lp = make_loop(scores, codes)
+    lp.run()
+    return lp
+
+
+def test_judge_compares_with_the_best_at_that_time(finished_loop):
+    judged = {e["exp"]: e for e in leaderboard.judge(finished_loop.state)}
+    assert [e["verdict"] for e in judged.values()] == [
+        "baseline", "kept", "no clear difference", "worse", "crashed", "rejected before training"]
+    assert [e["parent"] for e in judged.values()] == [None, "exp_000"] + ["exp_001"] * 4
+    assert judged["exp_001"]["gain"] == pytest.approx(0.04)
+    assert judged["exp_003"]["gain"] == pytest.approx(-0.24)
+
+
+def test_leaderboard_shows_every_experiment_but_ranks_only_complete_ones(finished_loop, tmp_path):
+    text = (tmp_path / "LEADERBOARD.md").read_text()   # written by the loop itself
+    top, rest = text.split("### What worked")
+    assert "| 1 | 54.25 |" in top and "| 3 | 50.00 |" in top and "| 4 |" not in top
+    assert all(f"t/exp_00{i}" in rest for i in range(1, 6))
+
+
+def test_different_hardware_is_not_ranked_together(finished_loop):
+    other = json.loads(json.dumps(finished_loop.state))
+    other["hardware"] = "NVIDIA L4"
+    assert leaderboard.render({"a": finished_loop.state, "b": other}).count("### Top 10") == 2
+
+
+def test_mlflow_gets_each_experiment_once(finished_loop, tmp_path):
+    mlflow = pytest.importorskip("mlflow")
+    (finished_loop.dir / "exp_001" / "seed0.log").write_text("step     50     2.0s  loss 0.5000\nstep    100     4.0s  loss 0.2500\n")
+    assert tracking.sync("t", tmp_path) == 6
+    assert tracking.sync("t", tmp_path) == 0
+    client = mlflow.MlflowClient(tracking_uri=f"sqlite:///{tmp_path / 'runs' / 'mlflow.db'}")
+    runs = {r.data.tags["exp"]: r for r in client.search_runs([client.get_experiment_by_name("t").experiment_id])}
+    good = runs["exp_001"]
+    assert good.data.metrics["val_acc"] == pytest.approx(0.54) and good.data.params["built_on"] == "exp_000"
+    curve = client.get_metric_history(good.info.run_id, "seed0/loss")
+    assert [(m.step, m.value) for m in curve] == [(50, 0.5), (100, 0.25)]
+    assert {f.path for f in client.list_artifacts(good.info.run_id)} == {"train.py", "change.diff", "seed0.log"}
+    assert runs["exp_004"].info.status == "FAILED"

@@ -97,6 +97,30 @@ Only the training run that was cut off starts over. `--experiments` counts new o
 Without `--resume` an existing tag is refused. Use the same settings (`--modal`, `--budget`, ...) as
 before, because scores would not be comparable otherwise. `--proposal` always adds to an existing tag.
 
+## See what worked
+
+**[`LEADERBOARD.md`](LEADERBOARD.md)** is rewritten after every experiment. It has the top 10, a table of
+what worked with the gain of each change, a table of what did not (worse, no clear difference, crashed,
+rejected), and the progress of each run. Gains are measured against the best version at that time.
+Only experiments with all seeds are ranked, and only against runs on the same hardware with the
+same time budget. `runs/` is not in git, so to share a run, copy its record first:
+
+```bash
+uv run leaderboard.py --publish dec22      # runs/dec22 to results/dec22, then commit both
+```
+
+**MLflow**, optional and local, for loss curves, comparing runs and the code diff of each change:
+
+```bash
+uv run --extra mlflow loop.py --tag dec22 --mlflow       # log while the loop runs, also with --modal
+uv run --extra mlflow tracking.py --tag dec22            # or add an existing run afterwards
+MLFLOW_DISABLE_TELEMETRY=true uv run --extra mlflow mlflow ui --backend-store-uri sqlite:///runs/mlflow.db
+```
+
+Then open http://127.0.0.1:5000 and switch to "Model training" at the top left. In the run table, add the columns `val_acc`, `gain` and `verdict`.
+An experiment appears when it is finished. MLflow is only a view: if it fails, the loop goes on, and
+the next upload fills the gaps.
+
 ## What is fixed and what is free
 
 | File | Role | Who edits it |
@@ -106,6 +130,7 @@ before, because scores would not be comparable otherwise. `--proposal` always ad
 | `train.py` | architecture, objective, optimizer, schedule, batch size, number of views | the agent |
 | `program.md` | instructions for the agent | you |
 | `loop.py`, `agents.py` | keep or drop decision, the two ways to call Claude | you |
+| `leaderboard.py`, `tracking.py` | leaderboard and local MLflow | you |
 | `modal_runner.py` | GPU runs on Modal and the spending limit | you |
 
 - **Data.** 40k training images without labels, 10k validation images for all decisions. The 10k
