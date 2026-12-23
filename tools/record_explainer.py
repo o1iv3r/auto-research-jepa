@@ -17,6 +17,7 @@ import base64
 import io
 import json
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -27,10 +28,20 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import prepare  # noqa: E402
-from run import load_train_module  # noqa: E402
+from run import load_train_module, warm_up  # noqa: E402
 
 TIMES = [0, 3, 6, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, 150, 180, 210, 240, 270]   # and the end
 PER_CLASS, COLUMNS, NEIGHBOURS = 48, 24, 5
+
+
+class RecordingTask(prepare.Task):
+    """Looks at every step, where the normal task reports only every few seconds."""
+
+    def report(self, encoder, loss):
+        self.steps += 1
+        elapsed, begin = self.elapsed(), time.perf_counter()
+        self._on_report(self, encoder, loss.item(), elapsed)
+        self._paused += time.perf_counter() - begin
 
 
 def discriminant_2d(train, labels, shown):
@@ -84,8 +95,9 @@ def record(overrides, train_set, val_set, shown, budget):
             snapshot(encoder, elapsed, task.steps, round(loss, 4))
 
     times = [t for t in TIMES if t < budget]
+    warm_up(torch.device("cpu"))
     torch.manual_seed(0)
-    task = prepare.Task(train_set[0], torch.device("cpu"), budget, on_report)
+    task = RecordingTask(train_set[0], torch.device("cpu"), budget, on_report)
     task.start_clock()
     encoder = module.train(task)
     snapshot(encoder, task.elapsed(), task.steps, snapshots[-1]["loss"])
