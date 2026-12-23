@@ -2,7 +2,7 @@
 
 import shutil
 
-from auto_research_jepa.paths import BENCHMARK, ROOT
+from auto_research_jepa.paths import BENCHMARK, EXPERIMENT
 from auto_research_jepa.research import keep_rule
 
 LOG_TAIL = 6000   # characters of the last log
@@ -12,7 +12,7 @@ def make_workspace(record, directory):
     """A fresh directory for the agent. Only its train.py is read back."""
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True)
-    shutil.copy(ROOT / "program.md", directory)
+    shutil.copy(EXPERIMENT / "program.md", directory)
     shutil.copytree(BENCHMARK, directory / "benchmark", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(record.best_dir / "train.py", directory)
     shutil.copy(record.results_path, directory)

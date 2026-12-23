@@ -4,12 +4,12 @@ The research loop: ask an agent for one change to train.py, run it, keep it or d
     uv run jepa-loop --tag dec22                        # headless Claude Code on your subscription
     uv run jepa-loop --tag dec22 --agent api            # Claude API with ANTHROPIC_API_KEY
     uv run jepa-loop --tag dec22-gpu --modal --max-usd 20   # train on a Modal GPU, stop at $20
-    uv run jepa-loop --tag dec22 --proposal my_train.py --title "wider stem"   # try your own edit
+    uv run jepa-loop --tag dec22 --proposal experiment/my_train.py --title "wider stem"   # try your own edit
 
     uv run jepa-loop --tag dec22 --resume               # go on where an earlier loop stopped
 
-Everything is tracked in runs/<tag>/runs.json, after every single training run. Your train.py is
-never touched; the best version is runs/<tag>/best/train.py.
+Everything is tracked in runs/<tag>/runs.json, after every single training run. Your
+experiment/train.py is never touched; the best version is runs/<tag>/best/train.py.
 """
 
 import argparse
@@ -18,7 +18,7 @@ from pathlib import Path
 
 from auto_research_jepa.benchmark.task import TIME_BUDGET
 from auto_research_jepa.cloud.ledger import LEDGER_PATH, Ledger, RunnerError
-from auto_research_jepa.paths import ROOT
+from auto_research_jepa.paths import EXPERIMENT
 from auto_research_jepa.research import agents
 from auto_research_jepa.research.loop import Loop, LoopError
 from auto_research_jepa.research.record import RecordError
@@ -36,7 +36,7 @@ def parse_args():
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     p.add_argument("--experiments", type=int, default=10, help="experiments to run before stopping")
     p.add_argument("--budget", type=float, default=TIME_BUDGET, help="training seconds per run")
-    p.add_argument("--baseline", type=Path, default=ROOT / "train.py", help="starting point of a new run")
+    p.add_argument("--baseline", type=Path, default=EXPERIMENT / "train.py", help="starting point of a new run")
     p.add_argument("--baseline-seeds", type=int, default=10, help="seeds of the baseline, which also measure the noise")
     p.add_argument("--recheck-every", type=int, default=5, help="experiments between rechecks of a kept change")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")

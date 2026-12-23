@@ -131,7 +131,7 @@ def run(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--train", default="train.py", help="path to the train.py to run")
+    p.add_argument("--train", default="experiment/train.py", help="path to the train.py to run")
     p.add_argument("--budget", type=float, default=TIME_BUDGET, help="training seconds")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
