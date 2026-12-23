@@ -14,8 +14,8 @@ as better steps.
 ## Files
 
 - `train.py`: the only file you edit. It is always the current best version when you start.
-- `prepare.py`, `run.py`: read them, never change them. Data, preprocessing, the view
-  distribution, the time budget and the probe are fixed there. Your edits to them are ignored.
+- `benchmark/`: read it, never change it. Your edits there are ignored. `task.py` is what `train(task)`
+  gets, `preprocessing.py` the view distribution, `probe.py` the score, `run.py` the run around them.
 - `results.tsv`: every experiment so far, including the ones that failed. Read it first.
 - `last_run.log`: output of the most recent experiment.
 

@@ -20,7 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
+from auto_research_jepa.paths import EXPERIMENT, ROOT
+
 GRID = {"LAMBDA": [0.005, 0.02, 0.08, 0.3], "LR": [2e-4, 2e-3], "WIDTH": [16, 32]}
 
 
@@ -32,7 +33,7 @@ def spearman(a, b):
 def run(config, budget, jobs):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "result.json"
-        command = [sys.executable, str(ROOT / "run.py"), "--train", str(ROOT / "train.py"),
+        command = [sys.executable, "-m", "auto_research_jepa.benchmark.run", "--train", str(EXPERIMENT / "train.py"),
                    "--budget", str(budget), "--json", str(out)]
         for name, value in config.items():
             command += ["--set", f"{name}={value}"]

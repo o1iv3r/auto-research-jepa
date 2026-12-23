@@ -1,8 +1,8 @@
 """
 Run experiments on a Modal GPU, with a spending limit that is checked before every run.
 
-Used by `loop.py --modal --max-usd 20`. Only run.py, prepare.py and the candidate train.py go to
-Modal. The container has no network, no secrets and no access to your Modal account.
+Used by `jepa-loop --modal --max-usd 20`. Only this package and the candidate train.py go to Modal,
+no run records. The container has no network, no secrets and no access to your Modal account.
 
 The limit here is the second brake. The first is the workspace budget you set at
 https://modal.com/settings/usage, which Modal enforces even if this code is wrong.
@@ -11,12 +11,13 @@ https://modal.com/settings/usage, which Modal enforces even if this code is wron
 import contextlib
 import json
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
 import modal
 
-ROOT = Path(__file__).resolve().parent
+from auto_research_jepa.cloud.ledger import RunnerError
+from auto_research_jepa.paths import BENCHMARK, PACKAGE, ROOT
+
 CPU_CORES = 2
 MEMORY_MB = 8192
 MAX_BUDGET = 600       # longest training budget per run, in seconds
@@ -31,17 +32,14 @@ CPU_PRICE = 0.0000131      # per physical core
 MEMORY_PRICE = 0.00000222  # per GiB
 
 
-class RunnerError(RuntimeError):
-    """The run could not be carried out for a reason unrelated to the candidate."""
-
-
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .uv_sync(str(ROOT))
     .env({"JEPA_CACHE": "/data"})
-    .add_local_file(ROOT / "prepare.py", "/harness/prepare.py", copy=True)
-    .run_commands("cd /harness && python prepare.py")
-    .add_local_file(ROOT / "run.py", "/harness/run.py")
+    # Only data.py goes in before the download, so that other changes do not repeat it.
+    .add_local_file(BENCHMARK / "data.py", "/build/data.py", copy=True)
+    .run_commands("python /build/data.py")
+    .add_local_python_source(PACKAGE.name)
 )
 app = modal.App("auto-research-jepa", image=image)
 
@@ -59,8 +57,8 @@ LIMITS = dict(
 )
 
 
-def execute(code, budget, seed, overrides=(), harness="/harness", device="cuda"):
-    """Runs inside the container: one run.py process, its log and its result."""
+def execute(code, budget, seed, overrides=(), device="cuda"):
+    """Runs inside the container: one benchmark process, its log and its result."""
     import subprocess
     import sys
     import tempfile
@@ -68,11 +66,11 @@ def execute(code, budget, seed, overrides=(), harness="/harness", device="cuda")
     with tempfile.TemporaryDirectory() as tmp:
         train, out = Path(tmp) / "train.py", Path(tmp) / "result.json"
         train.write_text(code)
-        command = [sys.executable, f"{harness}/run.py", "--train", str(train), "--budget", str(budget),
-                   "--seed", str(seed), "--device", device, "--json", str(out)]
+        command = [sys.executable, "-m", "auto_research_jepa.benchmark.run", "--train", str(train),
+                   "--budget", str(budget), "--seed", str(seed), "--device", device, "--json", str(out)]
         command += [part for item in overrides for part in ("--set", item)]
         try:
-            done = subprocess.run(command, cwd=harness, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            done = subprocess.run(command, cwd=PACKAGE.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   text=True, timeout=budget * 1.5 + 200)
             log, ok = done.stdout, done.returncode == 0 and out.exists()
         except subprocess.TimeoutExpired as e:
@@ -97,50 +95,6 @@ FUNCTIONS = {"L4": run_l4, "A10": run_a10}
 
 def usd_per_second(gpu):
     return GPU_PRICES[gpu] + CPU_CORES * CPU_PRICE + MEMORY_MB / 1024 * MEMORY_PRICE
-
-
-class Ledger:
-    """
-    Spending of the current calendar month (UTC) across all tags, in one JSON file.
-
-    A run is booked at its worst case before it starts and corrected afterwards, so a crash or
-    Ctrl-C in between counts too much, never too little.
-    """
-
-    def __init__(self, path, max_usd):
-        self.path, self.max_usd = Path(path), max_usd
-
-    def _entries(self):
-        return json.loads(self.path.read_text()) if self.path.exists() else []
-
-    def spent(self):
-        month = datetime.now(timezone.utc).strftime("%Y-%m")
-        return sum(e["usd"] for e in self._entries() if e["time"].startswith(month))
-
-    def check(self, usd):
-        if self.spent() + usd > self.max_usd:
-            raise RunnerError(
-                f"spending limit: ${self.spent():.2f} of ${self.max_usd:.2f} used this month, "
-                f"and the next step could cost up to ${usd:.2f}"
-            )
-
-    def book(self, usd, note):
-        self.check(usd)
-        entries = self._entries()
-        entries.append({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "usd": usd, "note": note})
-        self._write(entries)
-        return len(entries) - 1
-
-    def correct(self, index, usd):
-        entries = self._entries()
-        entries[index]["usd"] = round(usd, 5)
-        self._write(entries)
-
-    def _write(self, entries):
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(entries, indent=1) + "\n")
-        tmp.replace(self.path)
 
 
 class ModalRunner:

@@ -13,10 +13,9 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
-
-import modal_runner  # noqa: E402
+from auto_research_jepa.cloud import modal_runner
+from auto_research_jepa.cloud.ledger import LEDGER_PATH, Ledger, RunnerError
+from auto_research_jepa.paths import EXPERIMENT
 
 CONFIGS = [   # settings of train.py, from the CPU baseline to a large model
     [],
@@ -48,16 +47,16 @@ def bench(runner, code, configs, budget):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--max-usd", type=float, required=True, help="this month's limit, shared with loop.py")
+    p.add_argument("--max-usd", type=float, required=True, help="this month's limit, shared with jepa-loop")
     p.add_argument("--gpus", nargs="+", choices=list(modal_runner.GPU_PRICES), default=list(modal_runner.GPU_PRICES))
     p.add_argument("--budget", type=float, default=30, help="training seconds per run")
-    p.add_argument("--train", type=Path, default=ROOT / "train.py")
+    p.add_argument("--train", type=Path, default=EXPERIMENT / "train.py")
     p.add_argument("--only", type=int, nargs="+", metavar="N", help="numbers of the sizes to run, from 0")
     args = p.parse_args()
     if args.budget > modal_runner.MAX_BUDGET:
         p.error(f"--budget is at most {modal_runner.MAX_BUDGET}")
 
-    ledger = modal_runner.Ledger(ROOT / "runs" / "modal_spend.json", args.max_usd)
+    ledger = Ledger(LEDGER_PATH, args.max_usd)
     configs = [CONFIGS[i] for i in args.only] if args.only else CONFIGS
     print(f"{'GPU':4s} {'images/s':>9s} {'M images/$':>11s} {'busy %':>7s} {'power %':>8s} {'val_acc':>8s} {'paid s':>7s}  settings")
     show = lambda v: "-" if v is None else f"{v:.0f}"
@@ -70,7 +69,7 @@ def main():
                     continue
                 print(f"{gpu:4s} {speed:9.0f} {value / 1e6:11.1f} {show(r['gpu_util']):>7s} {show(r['gpu_power']):>8s} "
                       f"{r['val_acc']:8.4f} {r['paid_seconds']:7.0f}  {name}", flush=True)
-    except modal_runner.RunnerError as e:
+    except RunnerError as e:
         raise SystemExit(f"Stopping: {e}")
     finally:
         print(f"Modal this month: ${ledger.spent():.2f} of ${args.max_usd:.2f} (upper estimate)")
