@@ -331,7 +331,7 @@ class Loop:
             f"Current best: {self.state['best']} with val_acc {decide.mean(best):.4f}, average of {len(best)} seeds.\n"
             f"Noise: the standard deviation of a single seed is {sd:.4f}.\n"
             f"A change is dropped if its first seed is below {decide.mean(best) - decide.SCREEN_SE * sd:.4f}. Otherwise "
-            f"it gets up to {decide.CONFIRM_SEEDS} fresh seeds and is kept if their average is above the best's.\n"
+            f"it gets up to {decide.CONFIRM_SEEDS} fresh seeds, fewer if it falls clearly behind, and is kept if their average is above the best's.\n"
             "So a small gain in the table may still be luck.\n"
             "In results.tsv, `gain` is against the best at that time. Status `dropped` means that a kept "
             "change lost its gain when it was rechecked with new seeds."

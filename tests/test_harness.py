@@ -193,19 +193,19 @@ def candidates(*names):
 
 def test_loop_spends_seeds_only_on_promising_ideas(make_loop):
     scores = {
-        "base": BASE, "worse": [0.48], "lucky": [0.60, 0.49, 0.50, 0.49, 0.50], "crash": [None],
-        "unlucky": [0.495, 0.53, 0.53, 0.53, 0.53], "close": [0.525, 0.53, 0.53, 0.52, 0.53],
+        "base": BASE, "worse": [0.48], "lucky": [0.60, 0.49], "crash": [None],
+        "modest": [0.505, 0.53, 0.53, 0.53, 0.53], "close": [0.535, 0.53, 0.53, 0.53, 0.52],
     }
-    lp = make_loop(scores, candidates("worse", "lucky", "crash", "unlucky", "close") + [TRAIN_PY + "import os\n"])
+    lp = make_loop(scores, candidates("worse", "lucky", "crash", "modest", "close") + [TRAIN_PY + "import os\n"])
     lp.run()
     assert lp.state["noise_sd"] == pytest.approx(0.01)
     assert [e["status"] for e in lp.experiments] == [
         "baseline", "discard", "discard", "crash", "keep", "discard", "rejected"]
-    assert [len(e["runs"]) for e in lp.experiments] == [3, 1, 5, 0, 5, 5, 0]
-    # The first seed was within one standard error of the best. It is not part of the result.
+    assert [len(e["runs"]) for e in lp.experiments] == [3, 1, 2, 0, 5, 5, 0]
+    # The first seed, 0.505, is not part of the result.
     assert lp.state["best"] == "exp_004" and lp.best_scores() == [0.53] * 4
     assert lp.experiments[4]["gain"] == pytest.approx(0.03)
-    assert (lp.best_dir / "train.py").read_text().endswith("# unlucky\n")
+    assert (lp.best_dir / "train.py").read_text().endswith("# modest\n")
 
 
 @pytest.mark.parametrize("later, status, best, seeds", [
@@ -286,13 +286,14 @@ def test_a_crashed_baseline_is_not_kept(make_loop):
 
 def test_the_higher_average_wins_without_a_margin(monkeypatch):
     best = [0.5] * 10
-    assert decide.passes_screen(0.491, best, sd=0.01) and not decide.passes_screen(0.489, best, sd=0.01)
+    assert decide.passes_screen(0.501, best, sd=0.01) and not decide.passes_screen(0.499, best, sd=0.01)
     assert decide.confirm([0.501] * 4, best, sd=0.01) == "keep"
     assert decide.confirm([0.5] * 4, best, sd=0.01) == "discard"
+    assert decide.confirm([0.496], best, sd=0.01) == "more"
+    assert decide.confirm([0.494], best, sd=0.01) == "discard"          # clearly behind
+    assert decide.confirm([0.496] * 2, best, sd=0.01) == "discard"      # more seeds, less doubt
+    monkeypatch.setattr(decide, "STOP_SE", None)
     assert decide.confirm([0.3] * 3, best, sd=0.01) == "more"
-    monkeypatch.setattr(decide, "STOP_SE", 1.0)   # optional: give up early
-    assert decide.confirm([0.489], best, sd=0.01) == "discard"
-    assert decide.confirm([0.494] * 2, best, sd=0.01) == "more"
 
 
 # --- agent backends, against local stand-ins --------------------------------
@@ -542,7 +543,7 @@ def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
 
 @pytest.fixture
 def finished_loop(make_loop):
-    scores = {"base": BASE, "good": GOOD, "noise": [0.525, 0.52, 0.52, 0.53, 0.52], "bad": [0.30], "crash": [None]}
+    scores = {"base": BASE, "good": GOOD, "noise": [0.535, 0.53, 0.53, 0.525, 0.525], "bad": [0.30], "crash": [None]}
     lp = make_loop(scores, candidates("good", "noise", "bad", "crash") + [TRAIN_PY + "import os\n"])
     lp.run()
     return lp
@@ -560,7 +561,7 @@ def test_judge_compares_with_the_best_at_that_time(finished_loop):
 def test_leaderboard_shows_every_experiment_but_ranks_only_complete_ones(finished_loop, tmp_path):
     text = (tmp_path / "LEADERBOARD.md").read_text()   # written by the loop itself
     top, rest = text.split("### What worked")
-    assert "| 1 | 53.00 | 0.50 | 4 |" in top and "| 2 | 52.25 | 0.50 | 4 |" in top and "| 3 | 50.00 | 0.58 | 3 |" in top and "\n| 4 |" not in top
+    assert "| 1 | 53.00 | 0.50 | 4 |" in top and "| 2 | 52.75 | 0.50 | 4 |" in top and "| 3 | 50.00 | 0.58 | 3 |" in top and "\n| 4 |" not in top
     assert all(f"t/exp_00{i}" in rest for i in range(1, 6))
 
 

@@ -172,34 +172,34 @@ New ideas and the current best are treated alike: the higher average wins. The r
 
 1. **Measure.** The baseline runs with 10 seeds (`--baseline-seeds`). Their standard deviation is the
    noise of one seed.
-2. **Screen.** An idea gets one seed. It is dropped if that is more than one standard error (for a single
-   seed, the noise itself) below the average of the current best.
+2. **Screen.** An idea gets one seed. It is dropped if that does not reach the average of the current best.
 3. **Confirm.** Otherwise it gets 4 fresh seeds. If their average is above that of the best, it is the new
-   best. The first seed does not count, because it had to be high enough to get here.
+   best. It is dropped before that if the fresh seeds average more than half a standard error below. The first seed does not count, because it had to be high enough to get here.
 4. **Recheck.** After every 5 further experiments (`--recheck-every`) the best gets 2 new seeds, at most
    twice. They count towards its average. If that is no longer above the average of the version it
    replaced, that version is the best again.
 
-This finds most small gains, at the price of keeping some changes that do nothing. From
+This keeps some changes that do nothing, in return for finding more small gains. From
 `uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline runs:
 
 | True gain of an idea | Kept | Runs per idea |
 |---|---|---|
-| -1 point | 2% | 2.6 |
-| -0.5 points | 14% | 3.5 |
-| none | 44% | 4.2 |
-| +0.5 points | 78% | 4.7 |
-| +1 point | 95% | 4.9 |
+| -1 point | 1% | 1.2 |
+| -0.5 points | 7% | 1.6 |
+| none | 25% | 2.5 |
+| +0.5 points | 56% | 3.5 |
+| +1 point | 81% | 4.3 |
 
-Two settings in `decide.py` save runs. `STOP_SE` ends the confirmation early when an idea falls clearly
-behind, `SCREEN_SE` sets how far below the best the first seed may be. Simulated true gain in points
+Two settings in `decide.py` control how fast ideas are dropped: `SCREEN_SE` is how far below the best the
+first seed may be, `STOP_SE` ends the confirmation early. A more patient rule finds more of the small
+gains (78% at +0.5 points) but tries fewer ideas for the same money. Simulated true gain in points
 after 200 training runs, for three guesses at how good the agent's ideas are:
 
 | Rule | Many good ideas | Some | Few |
 |---|---|---|---|
-| as set (`SCREEN_SE = 1`, no early stop) | 14.4 | 4.7 | 1.4 |
-| with `STOP_SE = 1` | 16.8 | 5.9 | 1.7 |
-| `SCREEN_SE = 0`, `STOP_SE = 0.5` | 20.3 | 7.2 | 2.0 |
+| as set (`SCREEN_SE = 0`, `STOP_SE = 0.5`) | 20.3 | 7.2 | 2.0 |
+| `SCREEN_SE = 1`, `STOP_SE = 1` | 16.8 | 5.9 | 1.7 |
+| `SCREEN_SE = 1`, `STOP_SE = None` | 14.4 | 4.7 | 1.4 |
 
 Compare the rows, not the absolute numbers: they rest on made-up ideas whose gains simply add up. If
 asking the agent costs as much as several runs (`--idea-cost`), the rules come closer together. The
