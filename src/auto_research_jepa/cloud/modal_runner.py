@@ -20,15 +20,15 @@ from auto_research_jepa.paths import BENCHMARK, PACKAGE, ROOT
 
 CPU_CORES = 2
 MEMORY_MB = 8192
-MAX_BUDGET = 600       # longest training budget per run, in seconds
-RUN_LIMIT = 1200       # Modal kills a run after this many seconds
-STARTUP_LIMIT = 300    # and a container that has not started after this many
-IDLE_LIMIT = 10        # a container that waited this long for the next seed is stopped
-CALL_LIMIT = RUN_LIMIT + STARTUP_LIMIT   # we cancel after this, whatever happened
+MAX_BUDGET = 600  # longest training budget per run, in seconds
+RUN_LIMIT = 1200  # Modal kills a run after this many seconds
+STARTUP_LIMIT = 300  # and a container that has not started after this many
+IDLE_LIMIT = 10  # a container that waited this long for the next seed is stopped
+CALL_LIMIT = RUN_LIMIT + STARTUP_LIMIT  # we cancel after this, whatever happened
 
 # USD per second, from https://modal.com/pricing on 2026-12-22. Check them now and then.
 GPU_PRICES = {"L4": 0.000206, "A10": 0.000275}
-CPU_PRICE = 0.0000131      # per physical core
+CPU_PRICE = 0.0000131  # per physical core
 MEMORY_PRICE = 0.00000222  # per GiB
 
 
@@ -66,12 +66,31 @@ def execute(code, budget, seed, overrides=(), device="cuda"):
     with tempfile.TemporaryDirectory() as tmp:
         train, out = Path(tmp) / "train.py", Path(tmp) / "result.json"
         train.write_text(code)
-        command = [sys.executable, "-m", "auto_research_jepa.benchmark.run", "--train", str(train),
-                   "--budget", str(budget), "--seed", str(seed), "--device", device, "--json", str(out)]
+        command = [
+            sys.executable,
+            "-m",
+            "auto_research_jepa.benchmark.run",
+            "--train",
+            str(train),
+            "--budget",
+            str(budget),
+            "--seed",
+            str(seed),
+            "--device",
+            device,
+            "--json",
+            str(out),
+        ]
         command += [part for item in overrides for part in ("--set", item)]
         try:
-            done = subprocess.run(command, cwd=PACKAGE.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  text=True, timeout=budget * 1.5 + 200)
+            done = subprocess.run(
+                command,
+                cwd=PACKAGE.parent,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=budget * 1.5 + 200,
+            )
             log, ok = done.stdout, done.returncode == 0 and out.exists()
         except subprocess.TimeoutExpired as e:
             text = e.stdout or ""
@@ -101,9 +120,9 @@ class ModalRunner:
     def __init__(self, gpu, ledger):
         self.gpu, self.ledger = gpu, ledger
         self.worst_case = (CALL_LIMIT + IDLE_LIMIT) * usd_per_second(gpu)
-        self._stack = None       # open during a series
+        self._stack = None  # open during a series
         self._app_open = False
-        self._last_end = None    # end of the previous run of the series
+        self._last_end = None  # end of the previous run of the series
 
     @contextlib.contextmanager
     def series(self):
@@ -142,12 +161,12 @@ class ModalRunner:
         """Returns (result dict or None if the candidate failed, log text)."""
         entry = self.ledger.book(self.worst_case, note)
         started = time.monotonic()
-        if self._last_end is not None:   # the container also cost money while it waited for this run
+        if self._last_end is not None:  # the container also cost money while it waited for this run
             started = max(self._last_end, started - IDLE_LIMIT)
         try:
             answer = self._call(code, budget, seed, overrides)
         except modal.exception.AuthError as e:
-            self.ledger.correct(entry, 0.0)   # nothing was started
+            self.ledger.correct(entry, 0.0)  # nothing was started
             raise RunnerError(f"not logged in to Modal, run `uv run modal setup` ({e})")
         except (modal.exception.Error, OSError) as e:
             raise RunnerError(f"Modal: {type(e).__name__}: {e}")

@@ -24,8 +24,17 @@ os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 LOSS_LINE = re.compile(r"^step\s+(\d+)\s+([\d.]+)s\s+loss\s+(\S+)", re.M)
-SEED_METRICS = ("val_acc", "train_loss", "num_steps", "encoder_params_k", "peak_memory_mb", "total_seconds",
-                "gpu_util", "gpu_power", "paid_seconds")
+SEED_METRICS = (
+    "val_acc",
+    "train_loss",
+    "num_steps",
+    "encoder_params_k",
+    "peak_memory_mb",
+    "total_seconds",
+    "gpu_util",
+    "gpu_power",
+    "paid_seconds",
+)
 
 
 def _log(client, experiment_id, tag, state, entry, folder):
@@ -33,23 +42,41 @@ def _log(client, experiment_id, tag, state, entry, folder):
 
     exp_dir = folder / entry["exp"]
     now = int(time.time() * 1000)
-    run_id = client.create_run(experiment_id, run_name=f"{entry['exp']} {entry['title']}", tags={
-        "exp": entry["exp"], "status": entry["status"], "verdict": entry["verdict"],
-        "mlflow.note.content": entry["hypothesis"],
-    }).info.run_id
+    run_id = client.create_run(
+        experiment_id,
+        run_name=f"{entry['exp']} {entry['title']}",
+        tags={
+            "exp": entry["exp"],
+            "status": entry["status"],
+            "verdict": entry["verdict"],
+            "mlflow.note.content": entry["hypothesis"],
+        },
+    ).info.run_id
 
-    params = {**state["config"], "tag": tag, "hardware": state["hardware"], "change": entry["title"],
-              "built_on": entry["parent"] or ""}
-    metrics = {"seeds_run": len(entry["runs"]), "val_acc": entry["score"], "gain": entry["gain"],
-               "noise_sd": state.get("noise_sd"), "agent_cost_usd": entry["cost_usd"]}
+    params = {
+        **state["config"],
+        "tag": tag,
+        "hardware": state["hardware"],
+        "change": entry["title"],
+        "built_on": entry["parent"] or "",
+    }
+    metrics = {
+        "seeds_run": len(entry["runs"]),
+        "val_acc": entry["score"],
+        "gain": entry["gain"],
+        "noise_sd": state.get("noise_sd"),
+        "agent_cost_usd": entry["cost_usd"],
+    }
     for i, result in enumerate(entry["runs"]):
         metrics.update({f"seed{i}/{k}": result.get(k) for k in SEED_METRICS})
     batch = [Metric(k, float(v), now, 0) for k, v in metrics.items() if v is not None]
     for log in sorted(exp_dir.glob("seed*.log")):
-        batch += [Metric(f"{log.stem}/loss", float(loss), now + int(float(seconds) * 1000), int(step))
-                  for step, seconds, loss in LOSS_LINE.findall(log.read_text())]
+        batch += [
+            Metric(f"{log.stem}/loss", float(loss), now + int(float(seconds) * 1000), int(step))
+            for step, seconds, loss in LOSS_LINE.findall(log.read_text())
+        ]
     client.log_batch(run_id, params=[Param(k, str(v)[:500]) for k, v in params.items()])
-    for i in range(0, len(batch), 1000):   # the most MLflow takes at once
+    for i in range(0, len(batch), 1000):  # the most MLflow takes at once
         client.log_batch(run_id, metrics=batch[i : i + 1000])
 
     code = exp_dir / "train.py"
@@ -76,7 +103,8 @@ def sync(tag, root=ROOT):
         experiment_id = experiment.experiment_id
     else:
         experiment_id = client.create_experiment(
-            tag, artifact_location=(runs / "mlflow-artifacts" / tag).as_uri(),
+            tag,
+            artifact_location=(runs / "mlflow-artifacts" / tag).as_uri(),
         )
 
     judged = leaderboard.judge(state)

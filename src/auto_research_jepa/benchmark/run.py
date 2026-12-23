@@ -52,9 +52,9 @@ class Progress:
     """Collects the losses of a run, and with a target also the probe accuracy along the way."""
 
     def __init__(self, probe, budget, num_probes):
-        self.probe, self.budget, self.num_probes = probe, budget, num_probes   # num_probes: 0 without a target
+        self.probe, self.budget, self.num_probes = probe, budget, num_probes  # num_probes: 0 without a target
         self.losses = []
-        self.curve = []   # (seconds, accuracy)
+        self.curve = []  # (seconds, accuracy)
 
     def on_report(self, task, encoder, new_losses, elapsed):
         for loss in new_losses:
@@ -73,7 +73,7 @@ class Progress:
 
     def final_loss(self):
         """Average over the last 5% of the steps."""
-        tail = self.losses[-max(1, len(self.losses) // 20):]
+        tail = self.losses[-max(1, len(self.losses) // 20) :]
         return round(sum(tail) / len(tail), 5) if tail else None
 
 

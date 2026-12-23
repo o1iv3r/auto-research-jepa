@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 NUM_CLASSES = 10
-NUM_VAL = 10_000          # last 10k of the CIFAR-10 training set, used to score experiments
+NUM_VAL = 10_000  # last 10k of the CIFAR-10 training set, used to score experiments
 
 CACHE_DIR = Path(os.environ.get("JEPA_CACHE", Path.home() / ".cache" / "auto-research-jepa"))
 REVISION = "0b2714987fa478483af9968de7c934580d0bb9a2"
@@ -50,10 +50,7 @@ def prepare_data():
     arrays = {}
     for split in FILES:
         table = pq.read_table(_download(split))
-        images = [
-            np.asarray(Image.open(io.BytesIO(row["bytes"])).convert("RGB"))
-            for row in table["img"].to_pylist()
-        ]
+        images = [np.asarray(Image.open(io.BytesIO(row["bytes"])).convert("RGB")) for row in table["img"].to_pylist()]
         arrays[split] = np.stack(images).transpose(0, 3, 1, 2), np.asarray(table["label"])
     x, y = arrays["train"]
     arrays["train"], arrays["val"] = (x[:-NUM_VAL], y[:-NUM_VAL]), (x[-NUM_VAL:], y[-NUM_VAL:])

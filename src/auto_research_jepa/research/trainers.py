@@ -32,15 +32,30 @@ class LocalTrainer:
         """Runs in its own process, so that a crash does not end the loop."""
         out = exp_dir / f"seed{seed}.json"
         command = [
-            sys.executable, "-m", "auto_research_jepa.benchmark.run", "--train", str(exp_dir / "train.py"),
-            "--budget", str(self.budget), "--seed", str(seed), "--device", self.device, "--json", str(out),
+            sys.executable,
+            "-m",
+            "auto_research_jepa.benchmark.run",
+            "--train",
+            str(exp_dir / "train.py"),
+            "--budget",
+            str(self.budget),
+            "--seed",
+            str(seed),
+            "--device",
+            self.device,
+            "--json",
+            str(out),
         ]
         # The agent's code does not need credentials.
         env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE", "MODAL_"))}
         with (exp_dir / f"seed{seed}.log").open("w") as log:
             try:
                 code = subprocess.run(
-                    command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT,
+                    command,
+                    cwd=ROOT,
+                    env=env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
                     timeout=self.budget * 2 + 600,
                 ).returncode
             except subprocess.TimeoutExpired:

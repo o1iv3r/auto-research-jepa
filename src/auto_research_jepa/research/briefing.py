@@ -5,7 +5,7 @@ import shutil
 from auto_research_jepa.paths import BENCHMARK, EXPERIMENT
 from auto_research_jepa.research import keep_rule
 
-LOG_TAIL = 6000   # characters of the last log
+LOG_TAIL = 6000  # characters of the last log
 
 
 def make_workspace(record, directory):

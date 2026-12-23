@@ -50,7 +50,7 @@ def test_seeds_of_one_experiment_share_a_container_but_experiments_do_not(make_l
     def app_run():
         apps.append([])
         open_apps.append(1)
-        now[0] += 30   # container start
+        now[0] += 30  # container start
         yield
         open_apps.pop()
 
@@ -71,7 +71,7 @@ def test_seeds_of_one_experiment_share_a_container_but_experiments_do_not(make_l
     with runner.series():
         for seed in range(3):
             results.append(runner.run("a", 300, seed, "x")[0])
-            now[0] += 2   # the container waits for the next seed and costs money
+            now[0] += 2  # the container waits for the next seed and costs money
     assert not open_apps
     runner.run("b", 300, 0, "x")
     assert apps == [[0, 1, 2], [0]]
@@ -128,7 +128,7 @@ def test_limit_counts_across_restarts_but_only_this_month(runner):
 def test_loop_stops_before_asking_the_agent_when_money_is_short(make_loop, runner):
     lp = make_loop({"base": BASE}, candidates("a"))
     lp.trainer = funded(lp.trainer, runner)
-    runner.ledger.max_usd = (keep_rule.CONFIRM_SEEDS + 0.5) * runner.worst_case   # one seed short
+    runner.ledger.max_usd = (keep_rule.CONFIRM_SEEDS + 0.5) * runner.worst_case  # one seed short
     with pytest.raises(RunnerError):
         lp.run()
     assert [e["exp"] for e in lp.record.experiments] == ["exp_000"]
@@ -139,7 +139,9 @@ def test_time_limits_fit_together():
     assert longest < modal_runner.RUN_LIMIT < modal_runner.CALL_LIMIT
 
 
-@pytest.mark.parametrize("extra, message", [(["--modal"], "--max-usd"), (["--modal", "--max-usd", "5", "--budget", "9999"], "at most")])
+@pytest.mark.parametrize(
+    "extra, message", [(["--modal"], "--max-usd"), (["--modal", "--max-usd", "5", "--budget", "9999"], "at most")]
+)
 def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
     monkeypatch.setattr(sys, "argv", ["jepa-loop", "--tag", "t", *extra])
     with pytest.raises(SystemExit):

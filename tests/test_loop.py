@@ -13,14 +13,25 @@ from helpers import BASE, GOOD, TRAIN_PY, candidates
 
 def test_loop_spends_seeds_only_on_promising_ideas(make_loop):
     scores = {
-        "base": BASE, "worse": [0.48], "lucky": [0.60, 0.49], "crash": [None],
-        "modest": [0.505, 0.53, 0.53, 0.53, 0.53], "close": [0.535, 0.53, 0.53, 0.53, 0.52],
+        "base": BASE,
+        "worse": [0.48],
+        "lucky": [0.60, 0.49],
+        "crash": [None],
+        "modest": [0.505, 0.53, 0.53, 0.53, 0.53],
+        "close": [0.535, 0.53, 0.53, 0.53, 0.52],
     }
     lp = make_loop(scores, candidates("worse", "lucky", "crash", "modest", "close") + [TRAIN_PY + "import os\n"])
     lp.run()
     assert lp.record.noise_sd == pytest.approx(0.01)
     assert [e["status"] for e in lp.record.experiments] == [
-        "baseline", "discard", "discard", "crash", "keep", "discard", "rejected"]
+        "baseline",
+        "discard",
+        "discard",
+        "crash",
+        "keep",
+        "discard",
+        "rejected",
+    ]
     assert [len(e["runs"]) for e in lp.record.experiments] == [3, 1, 2, 0, 5, 5, 0]
     # The first seed, 0.505, is not part of the result.
     assert lp.record.best == "exp_004" and lp.record.best_scores() == [0.53] * 4
@@ -28,12 +39,15 @@ def test_loop_spends_seeds_only_on_promising_ideas(make_loop):
     assert (lp.record.best_dir / "train.py").read_text().endswith("# modest\n")
 
 
-@pytest.mark.parametrize("later, status, best, seeds", [
-    ([0.53, 0.52, 0.53, 0.52], "keep", "exp_001", 9),        # holds up: two rounds, then left alone
-    ([0.44, 0.43], "dropped", "exp_000", 7),                 # was luck
-    ([0.56, 0.52, 0.36, 0.35], "dropped", "exp_000", 9),     # all fresh seeds count together
-    ([None, None], "dropped", "exp_000", 5),                 # fails twice
-])
+@pytest.mark.parametrize(
+    "later, status, best, seeds",
+    [
+        ([0.53, 0.52, 0.53, 0.52], "keep", "exp_001", 9),  # holds up: two rounds, then left alone
+        ([0.44, 0.43], "dropped", "exp_000", 7),  # was luck
+        ([0.56, 0.52, 0.36, 0.35], "dropped", "exp_000", 9),  # all fresh seeds count together
+        ([None, None], "dropped", "exp_000", 5),  # fails twice
+    ],
+)
 def test_kept_changes_are_rechecked(make_loop, later, status, best, seeds):
     scores = {"base": BASE, "good": GOOD + later, **{f"bad{i}": [0.4] for i in range(9)}}
     lp = make_loop(scores, candidates("good", *(f"bad{i}" for i in range(9))), recheck_every=2)
@@ -61,8 +75,11 @@ def test_resume_is_explicit_and_needs_the_same_settings(make_loop):
 
 
 # Training runs: 3 baseline, 5 for `good`, 1 for each `bad`, and a recheck of `good` in between.
-WHOLE = [("exp_000", i) for i in range(3)] + [("exp_001", i) for i in range(5)] + [
-    ("exp_002", 0), ("exp_001", 5), ("exp_001", 6), ("exp_003", 0)]
+WHOLE = (
+    [("exp_000", i) for i in range(3)]
+    + [("exp_001", i) for i in range(5)]
+    + [("exp_002", 0), ("exp_001", 5), ("exp_001", 6), ("exp_003", 0)]
+)
 
 
 @pytest.mark.parametrize("stop_at", range(len(WHOLE)))
@@ -101,8 +118,6 @@ def test_a_crashed_baseline_is_not_kept(make_loop):
     assert [e["status"] for e in lp.record.experiments] == ["baseline"]
 
 
-
-
 def test_agent_sees_the_benchmark_and_only_its_train_py_comes_back(make_loop, monkeypatch):
     seen = {}
 
@@ -120,8 +135,12 @@ def test_agent_sees_the_benchmark_and_only_its_train_py_comes_back(make_loop, mo
 
 
 def test_local_trainer_runs_the_benchmark(tmp_path, tiny_dataset):
-    (tmp_path / "train.py").write_text(TRAIN_PY)
+    # A tiny model: one step of the real one can overrun this budget on a slow CPU.
+    small = TRAIN_PY.replace("WIDTH = 32", "WIDTH = 8").replace("BATCH_SIZE = 128", "BATCH_SIZE = 16")
+    assert small != TRAIN_PY
+    (tmp_path / "train.py").write_text(small)
     result = LocalTrainer(budget=1, device="cpu").train(tmp_path, seed=3)
+    assert result, (tmp_path / "seed3.log").read_text()
     assert result["seed"] == 3 and result["num_steps"] > 0
     assert (tmp_path / "seed3.log").read_text().startswith("step")
     (tmp_path / "train.py").write_text("def train(task): raise ValueError('broken')")

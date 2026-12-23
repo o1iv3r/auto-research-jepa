@@ -33,8 +33,17 @@ def spearman(a, b):
 def run(config, budget, jobs):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "result.json"
-        command = [sys.executable, "-m", "auto_research_jepa.benchmark.run", "--train", str(EXPERIMENT / "train.py"),
-                   "--budget", str(budget), "--json", str(out)]
+        command = [
+            sys.executable,
+            "-m",
+            "auto_research_jepa.benchmark.run",
+            "--train",
+            str(EXPERIMENT / "train.py"),
+            "--budget",
+            str(budget),
+            "--json",
+            str(out),
+        ]
         for name, value in config.items():
             command += ["--set", f"{name}={value}"]
         env = dict(os.environ, OMP_NUM_THREADS="1") if jobs > 1 else None

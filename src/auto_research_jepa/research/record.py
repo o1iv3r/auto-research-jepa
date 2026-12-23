@@ -10,8 +10,21 @@ import shutil
 
 from auto_research_jepa.research.keep_rule import mean
 
-COLUMNS = ["exp", "status", "val_acc", "gain", "seeds", "train_loss", "steps", "params_k", "gpu_util",
-           "gpu_power", "cost_usd", "title", "hypothesis"]
+COLUMNS = [
+    "exp",
+    "status",
+    "val_acc",
+    "gain",
+    "seeds",
+    "train_loss",
+    "steps",
+    "params_k",
+    "gpu_util",
+    "gpu_power",
+    "cost_usd",
+    "title",
+    "hypothesis",
+]
 
 
 class RecordError(RuntimeError):
@@ -25,19 +38,25 @@ def scores(entry):
 
 def summary(entry):
     """One line of results.tsv. Everything but the score is averaged over all seeds."""
+
     def average(key, spec):
         values = [r[key] for r in entry["runs"] if r.get(key) is not None]
         return format(mean(values), spec) if values else ""
 
     row = {
-        "exp": entry["exp"], "status": entry["status"], "seeds": len(entry["runs"]),
+        "exp": entry["exp"],
+        "status": entry["status"],
+        "seeds": len(entry["runs"]),
         "val_acc": "" if entry["score"] is None else f"{entry['score']:.4f}",
         "gain": "" if entry["gain"] is None else f"{entry['gain']:+.4f}",
         "train_loss": average("train_loss", ".4f"),
-        "steps": average("num_steps", ".0f"), "params_k": average("encoder_params_k", ".0f"),
-        "gpu_util": average("gpu_util", ".0f"), "gpu_power": average("gpu_power", ".0f"),
+        "steps": average("num_steps", ".0f"),
+        "params_k": average("encoder_params_k", ".0f"),
+        "gpu_util": average("gpu_util", ".0f"),
+        "gpu_power": average("gpu_power", ".0f"),
         "cost_usd": "" if entry["cost_usd"] is None else f"{entry['cost_usd']:.3f}",
-        "title": entry["title"], "hypothesis": entry["hypothesis"],
+        "title": entry["title"],
+        "hypothesis": entry["hypothesis"],
     }
     return {k: " ".join(str(v).split()) for k, v in row.items()}
 
@@ -118,11 +137,21 @@ class RunRecord:
         exp_dir = self.dir / exp
         exp_dir.mkdir(parents=True, exist_ok=True)
         (exp_dir / "train.py").write_text(proposal.code)
-        self.experiments.append({
-            "exp": exp, "status": status, "title": proposal.title, "hypothesis": proposal.hypothesis,
-            "cost_usd": proposal.cost_usd, "parent": self.best, "score": None, "gain": None,
-            "recheck_at": [], "rechecks_done": 0, "runs": [],
-        })
+        self.experiments.append(
+            {
+                "exp": exp,
+                "status": status,
+                "title": proposal.title,
+                "hypothesis": proposal.hypothesis,
+                "cost_usd": proposal.cost_usd,
+                "parent": self.best,
+                "score": None,
+                "gain": None,
+                "recheck_at": [],
+                "rechecks_done": 0,
+                "runs": [],
+            }
+        )
         self.save()
 
     def rate(self, entry):

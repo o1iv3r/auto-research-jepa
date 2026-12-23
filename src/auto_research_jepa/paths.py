@@ -5,4 +5,4 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent
 BENCHMARK = PACKAGE / "benchmark"
 ROOT = PACKAGE.parents[1]
-EXPERIMENT = ROOT / "experiment"   # train.py and program.md
+EXPERIMENT = ROOT / "experiment"  # train.py and program.md

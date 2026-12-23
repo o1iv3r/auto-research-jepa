@@ -29,7 +29,7 @@ from auto_research_jepa.benchmark.run import load_train_module, warm_up
 from auto_research_jepa.benchmark.task import TIME_BUDGET, Task
 from auto_research_jepa.paths import EXPERIMENT
 
-TIMES = [0, 3, 6, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, 150, 180, 210, 240, 270]   # and the end
+TIMES = [0, 3, 6, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, 150, 180, 210, 240, 270]  # and the end
 PER_CLASS, COLUMNS, NEIGHBOURS = 48, 24, 5
 
 
@@ -79,13 +79,20 @@ def record(overrides, train_set, val_set, shown, budget):
         encoder.train()
         acc = linear_probe(encoder, train_set, val_set)
         unit = torch.nn.functional.normalize(
-            (features - train_features.mean(0)) / train_features.std(0).clamp_min(1e-6), dim=1)
+            (features - train_features.mean(0)) / train_features.std(0).clamp_min(1e-6), dim=1
+        )
         near = (unit @ unit.T - 2 * torch.eye(len(shown))).topk(NEIGHBOURS).indices
-        snapshots.append({
-            "t": round(seconds, 1), "step": step, "loss": loss, "acc": round(acc, 4),
-            "spread": float(f"{z.std(0).mean().item():.3g}"),
-            "xy": discriminant_2d(train_features, train_set[1], features), "near": near.tolist(),
-        })
+        snapshots.append(
+            {
+                "t": round(seconds, 1),
+                "step": step,
+                "loss": loss,
+                "acc": round(acc, 4),
+                "spread": float(f"{z.std(0).mean().item():.3g}"),
+                "xy": discriminant_2d(train_features, train_set[1], features),
+                "near": near.tolist(),
+            }
+        )
         print(overrides, {k: v for k, v in snapshots[-1].items() if k not in ("xy", "near")}, flush=True)
 
     def on_report(task, encoder, loss, elapsed):
@@ -126,12 +133,21 @@ def main():
     Image.fromarray(np.concatenate(rows)).save(jpeg, "JPEG", quality=88)
 
     # A script instead of JSON, so that the page also works when opened straight from disk.
-    args.out.write_text("window.RECORDING = " + json.dumps({
-        "columns": COLUMNS, "neighbours": NEIGHBOURS, "labels": val_set[1][shown].tolist(),
-        "sigreg": record([], train_set, val_set, shown, args.budget),
-        "none": record(["LAMBDA=0.0"], train_set, val_set, shown, args.budget),
-        "sprite": "data:image/jpeg;base64," + base64.b64encode(jpeg.getvalue()).decode(),
-    }, separators=(",", ":")) + ";\n")
+    args.out.write_text(
+        "window.RECORDING = "
+        + json.dumps(
+            {
+                "columns": COLUMNS,
+                "neighbours": NEIGHBOURS,
+                "labels": val_set[1][shown].tolist(),
+                "sigreg": record([], train_set, val_set, shown, args.budget),
+                "none": record(["LAMBDA=0.0"], train_set, val_set, shown, args.budget),
+                "sprite": "data:image/jpeg;base64," + base64.b64encode(jpeg.getvalue()).decode(),
+            },
+            separators=(",", ":"),
+        )
+        + ";\n"
+    )
 
 
 if __name__ == "__main__":

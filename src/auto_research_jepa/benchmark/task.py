@@ -7,12 +7,12 @@ import torch
 
 from auto_research_jepa.benchmark.preprocessing import normalize, random_view
 
-TIME_BUDGET = 300         # seconds of training per experiment
-BUDGET_TOLERANCE = 1.05   # a run that trains longer than this times the budget is invalid
+TIME_BUDGET = 300  # seconds of training per experiment
+BUDGET_TOLERANCE = 1.05  # a run that trains longer than this times the budget is invalid
 
-REPORT_STEPS = 50         # fetch the losses from the GPU after this many steps
-REPORT_SECONDS = 5        # or this many seconds
-MAX_STEPS_AHEAD = 2       # steps the CPU may queue before the GPU has finished them
+REPORT_STEPS = 50  # fetch the losses from the GPU after this many steps
+REPORT_SECONDS = 5  # or this many seconds
+MAX_STEPS_AHEAD = 2  # steps the CPU may queue before the GPU has finished them
 
 
 class Task:
@@ -41,9 +41,9 @@ class Task:
         self.device = device
         self.num_images = images.size(0)
         self.steps = 0
-        self._pending = []       # losses not fetched from the GPU yet
+        self._pending = []  # losses not fetched from the GPU yet
         self._last_flush = 0.0
-        self._queued = deque()   # GPU markers at the end of the latest steps
+        self._queued = deque()  # GPU markers at the end of the latest steps
         self._images = images
         self._budget = budget
         self._on_report = on_report
