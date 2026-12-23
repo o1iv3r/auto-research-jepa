@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Autoresearch on a JEPA</title>
+<meta name="claude:search" content="An interactive, Distill-style article that explains joint-embedding predictive architectures (JEPA), representation collapse and the SIGReg term of LeJEPA, and how an AI agent improves such a model in five-minute experiments. Readers scrub a real training run, train a tiny JEPA in the browser, test point clouds for Gaussianity and step through recorded experiments. White page with a dark opening figure made of small photos.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161618);--ink:light-dark(#1b1b1e,#ececee);--soft:light-dark(#5f5f66,#a4a4ad);--line:light-dark(#d9d9dd,#3a3a40);--panel:light-dark(#f3f3f1,#212124);--face:light-dark(#fff,#2b2b2f);
+--a:light-dark(#257de0,#338ced);--b:light-dark(#f47230,#e76624);--c:light-dark(#00b894,#00a888);--act:light-dark(#1b1b1e,#ececee);--on:light-dark(#fff,#161618);
+--o1:light-dark(#9cc4f3,#1f4f86);--o2:light-dark(#5b9ce8,#3577c2);--o3:light-dark(#2468bb,#6aabf2);--o4:light-dark(#123b70,#bcdafb);
+--ui:"Instrument Sans",system-ui,sans-serif;--txt:"STIX Two Text",Georgia,serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 var(--txt);overflow-x:clip}
+h1,h2,h3{font-family:var(--ui);line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,52px);font-weight:600;letter-spacing:-.02em}
+h2{font-size:clamp(25px,3vw,34px);font-weight:600;letter-spacing:-.015em;margin:clamp(56px,8vw,96px) 0 18px}
+h3{font-size:17px;font-weight:600;margin:0 0 6px}
+p{margin:0 0 18px}
+a{color:inherit;text-decoration-color:var(--a);text-decoration-thickness:2px;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+code{font:.86em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wrap{max-width:1160px;margin:auto;padding-inline:max(16px,4vw)}
+.col{max-width:680px;margin-inline:auto}
+.hero{background:#161618;color:#f4f4f5;color-scheme:dark;padding-block:clamp(24px,4vw,48px) 28px}
+.hero .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px 48px;align-items:end;margin-bottom:18px}
+.hero .top p{margin:0;color:#c9c9cf}
+.hero canvas{cursor:pointer}
+nav{font:500 15px var(--ui);display:flex;gap:4px 22px;overflow-x:auto;padding-block:14px;border-bottom:1px solid var(--line)}
+nav a{flex:none;text-decoration:none;padding-block:6px}nav a:hover{text-decoration:underline}
+canvas,svg{display:block;width:100%;touch-action:pan-y}
+figure{margin:34px 0 40px}
+.panel{background:var(--panel);padding:clamp(14px,2.4vw,28px)}
+figcaption{font:15px/1.5 var(--ui);color:var(--soft);margin-top:12px;max-width:76ch}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;font:500 15px/1.35 var(--ui)}
+.ctl label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+button,.seg label{font:500 15px var(--ui);min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--face);color:var(--ink);border-radius:6px;cursor:pointer}
+button.go{background:var(--act);color:var(--on);border-color:var(--act);min-width:92px}
+button:disabled{opacity:.4;cursor:default}
+.seg{display:flex;flex-wrap:wrap;border:0;margin:0;padding:0;gap:6px}
+.seg label{display:flex;align-items:center;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label:has(:checked){background:var(--act);color:var(--on);border-color:var(--act)}
+.seg label:has(:focus-visible){outline:3px solid var(--a);outline-offset:2px}
+input[type=range]{accent-color:var(--act);height:44px;width:200px;max-width:100%;margin:0;cursor:pointer}
+.ctl .grow{flex:1 1 220px;display:grid;grid-template-columns:auto 1fr;gap:0 10px}.grow input{width:100%;grid-column:1/-1;height:32px}.grow output{font-weight:700}
+.out{font:500 15px/1.4 var(--ui);display:flex;flex-wrap:wrap;gap:8px 34px;margin:14px 0 0}
+.out div{min-width:96px}.out b{display:block;font-size:27px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:16px}
+.near{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:flex-end;font:14px/1.3 var(--ui);min-height:96px}
+.near canvas{width:56px;height:56px;image-rendering:pixelated;margin-bottom:4px;cursor:default}
+.near .me canvas{width:72px;height:72px}
+.near span{display:block;text-align:center}.near .me{margin-right:14px}.near .off{opacity:.72;text-decoration:line-through}
+.eq u{white-space:nowrap}.eq{font-size:clamp(17px,2.4vw,20px);text-align:center;margin:26px 0;line-height:1.9}
+.eq u{text-decoration-thickness:4px;text-underline-offset:8px}.u1{text-decoration-color:var(--a)}.u2{text-decoration-color:var(--b)}
+.views{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;margin-top:16px;font:14px/1.35 var(--ui)}
+.views canvas{image-rendering:pixelated;width:clamp(96px,16vw,176px);height:auto;aspect-ratio:1}
+.views>div{width:min-content}.views .src canvas{width:clamp(200px,34vw,380px)}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin:16px 0;font:15px/1.4 var(--ui)}
+.steps div{background:var(--face);padding:14px;min-height:148px;opacity:.45;transition:opacity .3s,background .3s,color .3s}
+.steps .on{opacity:1}.steps .now{background:var(--act);color:var(--on);opacity:1}
+.dots{display:grid;grid-template-columns:repeat(25,minmax(0,1fr));gap:clamp(2px,.6vw,6px);margin-top:18px}
+.dots i{aspect-ratio:1;border-radius:50%;border:2px solid var(--soft)}.dots i.k{background:var(--b);border-color:var(--b)}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin:26px 0}
+.cols li{padding:9px 0;border-top:1px solid var(--line)}.cols ul{list-style:none;margin:0;padding:0;font-size:17px;line-height:1.45}
+table{border-collapse:collapse;width:100%;font:15px/1.4 var(--ui);font-variant-numeric:tabular-nums}td,th{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line)}
+details{font:15px var(--ui);margin-top:10px}summary{cursor:pointer;min-height:36px;padding-top:8px}.scroll{overflow-x:auto}
+pre{overflow-x:auto;background:var(--panel);padding:14px 16px;margin:0 0 8px;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.cmd{margin:0 0 22px;font:16px/1.5 var(--ui)}.cmd p{margin:0 0 8px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--act);color:var(--on);font:14px/1.4 var(--ui);padding:6px 10px;border-radius:4px;max-width:240px;display:none}
+svg text{font:14px var(--ui);fill:var(--soft)}svg .s{fill:var(--ink);font-weight:600}
+.flow{stroke-dasharray:3 9;stroke-linecap:round;animation:f 1s linear infinite}@keyframes f{to{stroke-dashoffset:-12}}
+ol.ref{font-size:16px;padding-left:22px}
+footer{padding-block:40px 64px}
+@media(max-width:760px){.hero .top,.cols{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.steps div{min-height:0;padding:10px 14px}.cols ul{margin-bottom:24px}body{font-size:17px}}
+@media(max-width:560px){.two{grid-template-columns:minmax(0,1fr)}.near canvas{width:44px;height:44px}.near .me canvas{width:56px;height:56px}.near{gap:8px}}
+@media(prefers-reduced-motion:reduce){.flow{animation:none}*{transition:none!important}}
+</style></head><body>
+<header class="hero"><div class="wrap">
+<div class="top"><h1>How an agent improves a model that learns without labels</h1>
+<p>These are 480 photos the model never trained on, placed by what it has learned so far. Nobody told it what a ship or a horse is. This is one real five-minute run on a CPU.</p></div>
+<canvas id="map" role="img" aria-label="Map of 480 small photos. As training proceeds, photos of similar things move together."></canvas>
+<div class="ctl" style="margin-top:12px"><button class="go" id="mapPlay">Play</button>
+<label class="grow"><span>Training time</span><input type="range" id="mapT" min="0" max="18" step="0.01" value="18"></label>
+<fieldset class="seg" aria-label="Which run"><label><input type="radio" name="run" id="runA" value="sigreg" checked>Complete loss</label><label><input type="radio" name="run" id="runB" value="none">Without SIGReg</label></fieldset></div>
+<div class="two"><div class="out" id="mapOut"></div><div class="near" id="near"></div></div>
+<figcaption>Click a photo to see its five nearest neighbours in feature space. The one selected at first is a good example, not a typical one: over all photos, 35% of the neighbours show the same class after training, up from 20% at the start. The two axes were chosen with the help of labels so that the picture is readable; the training itself saw none.</figcaption>
+</div></header>
+<div class="wrap"><nav aria-label="Sections"><a href="#idea">The idea</a><a href="#views">Views</a><a href="#collapse">Collapse</a><a href="#sigreg">SIGReg</a><a href="#score">The score</a><a href="#loss">Why not the loss</a><a href="#loop">The loop</a><a href="#noise">Luck</a><a href="#rules">Rules and commands</a></nav>
+<main>
+<div class="col"><p style="margin-top:40px">This project combines two ideas. The first is a <b>JEPA</b>, a joint-embedding predictive architecture: a network that learns to see by predicting its own internal descriptions of images. The second is <b>autoresearch</b>, Andrej Karpathy’s setup in which an AI agent edits a training file, runs it for five minutes, keeps the change if the score improves, and repeats.<sup><a href="#r4">4</a></sup></p>
+<p>Karpathy’s version trains a small language model. Here the agent works on a JEPA instead. To follow what it is doing, you need to know what a JEPA is trying to achieve, how it can fail, and how its progress is measured.</p>
+<h2 id="idea">Predict the meaning, not the pixels</h2>
+<p>Suppose you want a network to learn from unlabelled photos. One way is to hide part of a photo and ask for the missing pixels. That works, but much of the effort goes into detail that hardly matters, such as the exact texture of grass.</p>
+<p>A JEPA moves the prediction into the space of representations. An encoder turns each input into a list of numbers, its <i>embedding</i>, and the task is to predict the embedding of one part or version of an input from another. Whatever is unpredictable and irrelevant can simply be left out of the embedding.<sup><a href="#r1">1</a>,<a href="#r2">2</a></sup></p></div>
+<figure><div class="panel"><fieldset class="seg" aria-label="Architecture" id="arch"><label><input type="radio" name="ar" id="ar0" value="0">Reconstruct pixels</label><label><input type="radio" name="ar" id="ar1" value="1" checked>JEPA</label><label><input type="radio" name="ar" id="ar2" value="2">JEPA in this project</label></fieldset>
+<div class="scroll"><svg id="archSvg" viewBox="0 0 860 282" style="min-width:640px;margin-top:14px" role="img" aria-label="Diagram of the selected architecture"></svg></div></div><figcaption id="archCap"></figcaption></figure>
+<div class="col"><p>This project uses <b>LeJEPA</b>, by Balestriero and LeCun.<sup><a href="#r3">3</a></sup> It is a very plain JEPA. There is no separate predictor network and no second “teacher” encoder. Several versions of a photo go through the same encoder, and each embedding is pulled towards their average.</p>
+<h2 id="views">Two views of the same thing</h2>
+<p>What should stay the same between two versions of a photo? The answer is set by how the versions, called <i>views</i>, are made. Each one is a random crop, sometimes mirrored, with brightness, contrast and colour changed, and sometimes in grey. If the network can tell that two such views belong together, it has probably noticed the object, not its position or lighting.</p></div>
+<figure><div class="panel"><div class="ctl"><button class="go" id="vNew">New views</button><button id="vImg">Another photo</button><label><input type="checkbox" id="vLoc" style="width:22px;height:22px;accent-color:var(--act)">Add small local views</label></div><div class="views" id="vOut"></div></div>
+<figcaption>Drawn in your browser with the same crop sizes and colour changes as <code>prepare.py</code>. The baseline uses two global views. The agent may change how many views it asks for, but not how they are made.</figcaption></figure>
+<div class="col"><h2 id="collapse">The easy way out is to say nothing</h2>
+<p>“Give both views the same embedding” has a perfect and useless solution: give <i>every</i> image the same embedding. The prediction error is then zero and nothing has been learned. This is <b>collapse</b>, and every JEPA needs something that prevents it.</p>
+<p>LeJEPA adds a second term to the loss. It asks for the embeddings, taken together, to be spread out like a round Gaussian cloud:</p>
+<p class="eq">loss = (1 − <i>λ</i>) · <u class="u1">distance between views</u> + <i>λ</i> · <u class="u2">distance from a Gaussian</u></p>
+<p>Below, a tiny JEPA trains live in your browser. Its “images” are points in the plane and a view is a point with a little noise. Set <i>λ</i> to 0 and watch the right side fall into a single dot. Then raise it again.</p></div>
+<figure><div class="panel"><div class="ctl"><button class="go" id="toyPlay">Pause</button><button id="toyReset">Start over</button><label class="grow"><span>Weight of the Gaussian term</span><output id="toyLo"></output><input type="range" id="toyL" min="0" max="6" step="1" value="3"></label></div>
+<div class="two"><div><h3>Input</h3><canvas id="toyIn" role="img" aria-label="Three curved arms of points"></canvas></div><div><h3>Embedding</h3><canvas id="toyOut" role="img" aria-label="Where the small network puts the points"></canvas></div></div>
+<div class="out" id="toyStat" aria-live="off"></div></div>
+<figcaption>A 2-48-48-2 network trained with Adam on the loss above. Each short line joins two views of one point. The rings mark one and two standard deviations of the target. Colours are for you; the network does not see them.</figcaption></figure>
+<div class="col"><p id="realCollapse"></p>
+<h2 id="sigreg">Checking roundness one shadow at a time</h2>
+<p>How do you measure whether a cloud in 64 dimensions is Gaussian? Comparing it directly is hopeless with 128 images per step. The method used here, <b>SIGReg</b>, looks at shadows instead. It projects the cloud onto a random line, which gives a one-dimensional distribution, and compares that with the bell curve. If every shadow is a standard bell curve, the cloud itself is a standard Gaussian.</p>
+<p>Turn the line below. Some clouds look fine from one side and wrong from another, which is why training draws 256 new directions at every step.</p></div>
+<figure><div class="panel"><div class="ctl"><fieldset class="seg" id="sgP" aria-label="Shape of the cloud"></fieldset><button class="go" id="sgPush">Let SIGReg push</button></div>
+<div class="two"><div><h3>The cloud and its line</h3><canvas id="sgC" style="cursor:grab;touch-action:none" role="img" aria-label="Point cloud with a line that can be turned"></canvas><label class="ctl" style="margin-top:8px">Angle<input type="range" id="sgA" class="grow" min="0" max="180" value="20"></label></div>
+<div><h3>Its shadow on that line</h3><canvas id="sgH" role="img" aria-label="Histogram of the projection against a bell curve"></canvas><h3 style="margin-top:12px">The same comparison in waves</h3><canvas id="sgF" role="img" aria-label="Characteristic function of the projection against the target"></canvas></div></div><div class="out" id="sgStat"></div></div>
+<figcaption>The orange rim shows how badly each direction fails. The bottom curve averages cos(<i>t·x</i>) over the points for a range of frequencies <i>t</i>; the shaded gap to the target, together with the matching sine part, is what SIGReg adds up (the Epps–Pulley test). It is smooth, so its gradient tells every point where to move.</figcaption></figure>
+<div class="col"><p>Why a Gaussian of all shapes? You do not know in advance what the features will be used for. The LeJEPA paper shows that, for the same total spread, a stretched cloud makes a linear probe less accurate than a round one, and that among round clouds the Gaussian minimises the bias of nearest-neighbour and kernel probes.<sup><a href="#r3">3</a></sup></p>
+<h2 id="score">Scoring a model that knows no classes</h2>
+<p>The encoder outputs numbers, not names, so its quality has to be tested from outside. After training, the encoder is frozen and a <b>linear probe</b> is fitted on top: the simplest possible classifier, one weighted sum per class. If something this simple can tell cats from trucks, the encoder has already done the work of separating them. Labels are used here and nowhere else.</p>
+<p>The dataset is CIFAR-10: 40,000 training images, 10,000 validation images for every decision, and 10,000 test images reserved for one final check. Training always lasts 300 seconds of wall-clock time, so making a step faster is worth as much as making it better. That also gives a speedrun: how long until a target accuracy is reached?</p></div>
+<figure><div class="panel"><div class="ctl"><label class="grow"><span>Target accuracy</span><output id="spO"></output><input type="range" id="spT" min="50" max="65" step="0.5" value="60"></label></div><svg id="sp" height="340" style="margin-top:12px" role="img" aria-label="Test accuracy against training time for the baseline and the best version"></svg><div class="out" id="spStat"></div>
+<details><summary>Show the numbers</summary><div class="scroll"><table id="spTab"></table></div></details></div>
+<figcaption>Measured on the test images on a 4-core CPU, one seed each, with a probe every 30 seconds. The best version comes from the dry run described below.</figcaption></figure>
+<div class="col"><h2 id="loss">Why the loss is not the score</h2>
+<p>LeJEPA reports something attractive: its training loss predicts probe accuracy well, so you could choose models without any labels. The paper sharpens this by dividing the loss by <i>λ</i> raised to a power of about 0.4. We tested it here with 16 short runs.</p></div>
+<figure><div class="panel"><div class="ctl"><label class="grow"><span>Divide the loss by <i>λ</i> to the power of</span><output id="scO"></output><input type="range" id="scA" min="0" max="1" step="0.05" value="0"></label></div><svg id="sc" height="360" style="margin-top:12px" role="img" aria-label="Loss against probe accuracy for 16 runs"></svg><div class="out" id="scStat"></div>
+<details><summary>Show the numbers</summary><div class="scroll"><table id="scTab"></table></div></details></div>
+<figcaption>Each dot is a 100-second single-thread run; darker or lighter blue marks the value of <i>λ</i>. A rank correlation of 1 would mean that sorting by low loss is the same as sorting by high accuracy.</figcaption></figure>
+<div class="col"><p>With the correction the loss is a good guide, but only while the objective stays the same. Our agent is allowed to change the objective, and could then lower the number without learning anything better. In this sweep the lowest losses all came from <i>λ</i> = 0.005, while the best encoder came from <i>λ</i> = 0.02. Since the probe takes only about a minute on a CPU, the probe is the score and the loss is just a diagnostic.</p>
+<h2 id="loop">The research loop</h2>
+<p>The agent is Claude. For each experiment it reads the instructions, the current best <code>train.py</code> and the history of results, then writes one new version of that file with a title and a hypothesis. It never runs anything itself. A small program, <code>loop.py</code>, takes over from there.</p>
+<p>Step through the first recorded pass:</p></div>
+<figure><div class="panel"><div class="ctl"><button class="go" id="lpPlay">Play</button><button id="lpPrev">Back</button><button id="lpNext">Next</button><span id="lpName" style="font-weight:600"></span></div><div class="steps" id="lpS" aria-live="polite"></div><svg id="lp" height="280" role="img" aria-label="Validation accuracy of each experiment and the best so far"></svg></div>
+<figcaption>The dry run on a 4-core CPU. Dots are averages over the seeds that were run. Claude wrote these four changes while building the project, and they went in by hand through <code>--proposal</code>. It tested the harness and the decision rule; it was not yet an autonomous run.</figcaption></figure>
+<div class="col"><p>On the untouched test images, the baseline scored 62.4% and the final version 65.8%, one seed each.</p>
+<h2 id="noise">Telling progress from luck</h2>
+<p>The same code with a different random seed gives a different score. Three seeds of the baseline were 1.46 percentage points apart. An agent that keeps every higher number would mostly be collecting lucky runs, and every later experiment would have to beat that luck.</p>
+<p>So a change has to pass twice. Seed 0 must beat the average of the current best, otherwise the idea is dropped after a single run. Then seed 1 runs too, and the average must win by at least one point.</p></div>
+<figure><div class="panel"><div class="ctl"><label class="grow"><span>True effect of the idea</span><output id="nzGo"></output><input type="range" id="nzG" min="-1" max="4" step="0.25" value="0"></label><label class="grow"><span>Required margin</span><output id="nzMo"></output><input type="range" id="nzM" min="0" max="2" step="0.25" value="1"></label><label class="grow"><span>Seeds</span><output id="nzSo"></output><input type="range" id="nzS" min="1" max="5" step="1" value="2"></label></div><div class="dots" id="nzD" aria-hidden="true"></div><div class="out" id="nzOut"></div></div>
+<figcaption>Simulated, not measured: 100 ideas that all have the same true effect, scored with a random error of 0.86 points per seed. That error is a rough estimate from only three baseline runs.</figcaption></figure>
+<div class="col"><p id="nzText"></p>
+<h2 id="rules">What is fixed, what is free</h2>
+<p>An agent told to raise a number will find the shortest way to raise it. The project therefore separates the exam from the student.</p></div>
+<div class="cols"><div><h3>Fixed: <code>prepare.py</code> and <code>run.py</code></h3><ul><li>CIFAR-10 and how it is split</li><li>How views are cropped and coloured</li><li>300 seconds of training per run</li><li>The linear probe, with at most 512 features, so width alone cannot buy score</li></ul></div>
+<div><h3>Free for the agent: <code>train.py</code></h3><ul><li>The architecture of the encoder and projector</li><li>The objective, as long as it stays a JEPA without labels or pixel reconstruction</li><li>Optimizer, schedule and batch size</li><li>How many global and local views to use</li></ul></div></div>
+<div class="col"><p>The loop also rejects code that imports other modules, reads files or reaches into the harness. This blocks shortcuts but is not a sandbox. You steer the research through <code>program.md</code>, the agent’s instructions.</p>
+<h3 style="font-size:21px;margin:34px 0 14px">Running it</h3>
+<div class="cmd"><p>One experiment with the baseline, no agent:</p><pre>uv sync
+uv run prepare.py
+uv run run.py --target 0.60</pre></div>
+<div class="cmd"><p>Ten experiments with Claude Code on your subscription. Add <code>--agent api</code> to use an API key instead:</p><pre>uv run loop.py --tag first --experiments 10</pre></div>
+<div class="cmd"><p>Continue after an interruption. Every finished run is on record in <code>runs/first/runs.json</code>, so only the one that was cut off starts again:</p><pre>uv run loop.py --tag first --resume --experiments 10</pre></div>
+<div class="cmd"><p>Train on a rented Modal GPU, and stop before this month’s spending passes 20 dollars:</p><pre>uv run loop.py --tag gpu1 --modal --max-usd 20</pre></div>
+<h3 style="font-size:21px;margin:34px 0 14px">Where it stands</h3>
+<p>As of 23 December 2026 the loop, the baseline and the CPU dry run work. Two things have not happened yet: a run on a real GPU, and a run in which the agent chooses its own experiments from start to finish. The baseline is also sized for a CPU. For scale, EB-JEPA reports 91% on CIFAR-10 with a larger network after 300 epochs.<sup><a href="#r5">5</a></sup></p></div>
+</main>
+<footer class="col"><h3 style="font-size:21px;margin-bottom:12px">References</h3><ol class="ref">
+<li id="r1">Dawid and LeCun. <a href="https://arxiv.org/abs/2306.02572">Introduction to Latent Variable Energy-Based Models: A Path Towards Autonomous Machine Intelligence</a>, 2023.</li>
+<li id="r2">Assran et al. <a href="https://arxiv.org/abs/2301.08243">Self-Supervised Learning from Images with a Joint-Embedding Predictive Architecture</a>, 2023.</li>
+<li id="r3">Balestriero and LeCun. <a href="https://arxiv.org/abs/2511.08544">LeJEPA: Provable and Scalable Self-Supervised Learning Without the Heuristics</a>, 2025.</li>
+<li id="r4">Karpathy. <a href="https://github.com/karpathy/autoresearch">autoresearch</a>.</li>
+<li id="r5">Meta FAIR. <a href="https://github.com/facebookresearch/eb_jepa">EB-JEPA</a>.</li>
+<li>Code, data and the script that recorded the opening figure: <a href="https://github.com/o1iv3r/auto-research-jepa">auto-research-jepa</a>. Photos: CIFAR-10, Krizhevsky, 2009.</li></ol></footer></div>
+<div id="tip" role="status"></div>
+<script src="recording.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const pct=x=>(100*x).toFixed(1)+'%',clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const stat=(el,rows)=>el.innerHTML=rows.map(r=>`<div><b>${r[1]}</b>${r[0]}</div>`).join('');
+let seed=7;const rnd=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const gauss=()=>Math.sqrt(-2*Math.log(1-rnd()))*Math.cos(6.283185*rnd());
+// Canvas needs resolved colours; they change with the theme.
+const C={},probe=document.body.appendChild(document.createElement('i'));
+const readColours=()=>{for(const k of['bg','ink','soft','line','panel','face','a','b','c']){probe.style.color=`var(--${k})`;C[k]=getComputedStyle(probe).color}};
+readColours();
+const draws=[],redraw=()=>draws.forEach(f=>f());
+const themed=new MutationObserver(()=>{readColours();redraw()});themed.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change',()=>{readColours();redraw()});
+function ctx2d(cv,ratio){const w=cv.clientWidth||300,h=typeof ratio==='function'?ratio(w):w*ratio,d=Math.min(devicePixelRatio||1,2);
+  if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d);cv.style.height=h+'px'}
+  const g=cv.getContext('2d');g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,w,h);return[g,w,h]}
+const sized=new ResizeObserver(es=>es.forEach(e=>e.target._draw()));
+const figure=(el,draw)=>{el._draw=draw;draws.push(draw);sized.observe(el)};
+// Run step() every frame while el is on screen and playing.
+function player(el,btn,step,on,words=['Play','Pause']){const p={on,seen:false,raf:0};
+  const tick=t=>{p.raf=0;if(p.on&&p.seen){step(t);p.kick()}};
+  p.kick=()=>{if(!p.raf&&p.on&&p.seen)p.raf=requestAnimationFrame(tick)};
+  p.set=v=>{p.on=v;btn.textContent=words[+v];p.kick()};
+  p.io=new IntersectionObserver(e=>{p.seen=e[e.length-1].isIntersecting;p.kick()});p.io.observe(el);p.set(on);return p}
+const tip=$('tip'),showTip=(e,html)=>{tip.innerHTML=html;tip.style.display='block';const r=tip.getBoundingClientRect();tip.style.left=clamp(e.clientX+14,4,innerWidth-r.width-4)+'px';tip.style.top=clamp(e.clientY-r.height-12,4,innerHeight)+'px'},hideTip=()=>tip.style.display='none';
+const names=['plane','car','bird','cat','deer','dog','frog','horse','ship','truck'];
+
+/* Opening figure: the recorded runs */
+const PICK=172,R=window.RECORDING,sheet=new Image(),sheetReady=new Promise(r=>{sheet.onload=r});
+const crop=(g,i,x,y,s)=>g.drawImage(sheet,(i%R.columns)*32,Math.floor(i/R.columns)*32,32,32,x,y,s,s);
+let picked=PICK,pos=18,run='sigreg',spots=[];
+const lim=(()=>{const f=R.sigreg.at(-1).xy.map(Math.abs).sort((a,b)=>a-b);return f[Math.floor(f.length*.985)]})();
+function drawMap(){const S=R[run],i=Math.min(Math.floor(pos),S.length-2),k=pos-i,e=k*k*(3-2*k),A=S[i],B=S[i+1],near=S[Math.round(pos)];
+  const[g,w,h]=ctx2d($('map'),w=>clamp(w*.46,330,520)),s=clamp(w/36,17,30),n=R.labels.length;
+  spots=[];for(let j=0;j<n;j++){const q=o=>A.xy[2*j+o]*(1-e)+B.xy[2*j+o]*e;spots.push([w/2+clamp(q(0)/lim,-1,1)*(w-s)/2,h/2+clamp(q(1)/lim,-1,1)*(h-s)/2])}
+  const N=near.near.slice(picked*5,picked*5+5),hot=new Set([picked,...N]);
+  for(let j=0;j<n;j++)if(!hot.has(j)){g.globalAlpha=.85;crop(g,j,spots[j][0]-s/2,spots[j][1]-s/2,s)}
+  g.globalAlpha=1;g.lineWidth=2;const[x,y]=spots[picked];g.strokeStyle='#ff8a5c';
+  for(const j of N){g.beginPath();g.moveTo(x,y);g.lineTo(...spots[j]);g.stroke()}
+  for(const j of[...N,picked]){const z=j===picked?s*1.7:s*1.2,[u,v]=spots[j];crop(g,j,u-z/2,v-z/2,z);g.strokeRect(u-z/2,v-z/2,z,z)}
+  const t=A.t+(B.t-A.t)*k,step=Math.round(A.step+(B.step-A.step)*k);
+  stat($('mapOut'),[['training time',Math.round(t)+' s'],['training steps',step.toLocaleString('en')],['probe accuracy',pct(near.acc)]]);
+  const key=run+Math.round(pos)+'_'+picked;if($('near').dataset.k!==key){$('near').dataset.k=key;const c=R.labels[picked];
+    $('near').innerHTML=[picked,...N].map((j,m)=>`<span class="${m?'':'me'}"><canvas width="32" height="32"></canvas><span class="${R.labels[j]===c?'':'off'}">${names[R.labels[j]]}</span></span>`).join('');
+    [picked,...N].forEach((j,m)=>crop($('near').querySelectorAll('canvas')[m].getContext('2d'),j,0,0,32))}}
+$('map').onclick=e=>{const b=$('map').getBoundingClientRect(),x=e.clientX-b.left,y=e.clientY-b.top;let m=1e9;spots.forEach(([u,v],j)=>{const d=(u-x)**2+(v-y)**2;if(d<m){m=d;picked=j}});drawMap()};
+sheet.src=R.sprite;
+sheetReady.then(()=>{figure($('map'),drawMap);newViews();drawArch();
+  const mp=player($('map'),$('mapPlay'),()=>{pos=Math.min(18,pos+.035);$('mapT').value=pos;drawMap();if(pos>=18)mp.set(false)},false);
+  const start=()=>{if(pos>=18)pos=0;mp.set(true)};
+  $('mapPlay').onclick=()=>mp.on?mp.set(false):start();
+  $('mapT').oninput=()=>{mp.set(false);pos=+$('mapT').value;drawMap()};
+  for(const r of['runA','runB'])$(r).onchange=()=>{run=$(r).value;drawMap()};
+  if(!calm)setTimeout(start,900)});
+
+/* Architectures */
+const caps=['Reconstruction: the network sees one part and has to paint the rest. The error is measured in pixels.','JEPA in general: a predictor guesses the embedding of the target from the embedding of the context. The error is measured between embeddings, and no picture is ever produced. In I-JEPA the context and target are different blocks of one image.','LeJEPA as used here: both views pass through one shared encoder and a small projector, and are pulled towards their mean. A second term keeps the whole batch spread out. Only the encoder’s output is kept for later use.'];
+function drawArch(){const m=+document.querySelector('[name=ar]:checked').value,box=(x,y,w,t,c)=>`<rect x="${x}" y="${y}" width="${w}" height="62" rx="4" fill="${c||'var(--face)'}" stroke="var(--line)"/><text class="s" x="${x+w/2}" y="${y+36}" text-anchor="middle" ${c?'style="fill:#fff"':''}>${t}</text>`,
+  line=(d,c)=>`<path d="${d}" fill="none" stroke="var(--line)" stroke-width="2"/><path class="flow" d="${d}" fill="none" stroke="${c||'var(--a)'}" stroke-width="4"/>`,
+  vec=(x,y,v)=>v.map((o,i)=>`<rect x="${x}" y="${y+i*13}" width="18" height="12" fill="var(--a)" fill-opacity="${o}" stroke="var(--line)"/>`).join(''),
+  pic=(id,x,y,s=84)=>`<image id="${id}" x="${x}" y="${y}" width="${s}" height="${s}" style="image-rendering:pixelated" preserveAspectRatio="none"/>`,V=[.9,.3,.7,.15,.5];
+  let s='';
+  if(m===0)s=line('M94 135H190')+line('M310 135H390')+line('M414 135H480')+line('M600 135H680')+pic('p0',10,93)+box(190,104,120,'Encoder')+vec(393,102,V)+box(480,104,120,'Decoder')+pic('p1',682,93)+`<text x="52" y="198" text-anchor="middle">visible part</text><text x="403" y="198" text-anchor="middle">embedding</text><text x="724" y="198" text-anchor="middle">predicted pixels</text>`;
+  if(m===1)s=line('M94 62H180')+line('M94 208H180')+line('M300 62H370')+line('M394 62H450')+line('M570 62H660')+line('M300 208H660')+line('M671 98V172','var(--b)')+pic('p0',10,20)+pic('p1',10,166)+box(180,31,120,'Encoder')+box(180,177,120,'Target encoder')+vec(373,29,V)+box(450,31,120,'Predictor')+vec(662,29,V)+vec(662,175,[.8,.4,.6,.2,.5])+`<text x="52" y="122" text-anchor="middle">context</text><text x="52" y="268" text-anchor="middle">target</text><text class="s" x="700" y="66">predicted</text><text class="s" x="700" y="212">actual</text><text x="700" y="140">compare here</text>`;
+  if(m===2)s=line('M94 62H150V135H190')+line('M94 208H150V135')+line('M300 135H340')+line('M460 135H490V62H535')+line('M490 135V208H535')+line('M545 98V172','var(--a)')+line('M640 135H700','var(--b)')+pic('p0',10,20)+pic('p1',10,166)+box(190,104,110,'Encoder')+box(340,104,120,'Projector')+vec(537,29,V)+vec(537,175,[.8,.4,.6,.2,.5])+`<text x="52" y="122" text-anchor="middle">view 1</text><text x="52" y="268" text-anchor="middle">view 2</text><text x="564" y="128">pull</text><text x="564" y="147">together</text>`+Array.from({length:70},(_,i)=>{const r=Math.sqrt(-2*Math.log(1-(i+.5)/71))*24,a=i*2.4;return`<circle cx="${770+r*Math.cos(a)}" cy="${135+r*Math.sin(a)}" r="3.2" fill="var(--b)"/>`}).join('')+`<text x="770" y="230" text-anchor="middle">keep the batch</text><text x="770" y="249" text-anchor="middle">round (SIGReg)</text>`;
+  $('archSvg').setAttribute('viewBox',m?'0 0 860 282':'0 40 780 190');$('archSvg').innerHTML=s;$('archCap').textContent=caps[m];
+  const part=(id,x,y,w,h,hide)=>{const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d'),i=PICK;g.imageSmoothingEnabled=false;g.drawImage(sheet,(i%R.columns)*32+x,Math.floor(i/R.columns)*32+y,w,h,0,0,32,32);if(hide){g.fillStyle='#8a8a90';g.fillRect(...hide)}$(id).setAttribute('href',c.toDataURL())};
+  if(m===0){part('p0',0,0,32,32,[14,8,18,16]);part('p1',0,0,32,32)}else{part('p0',0,2,22,22);part('p1',9,6,23,23)}}
+document.querySelectorAll('[name=ar]').forEach(r=>r.onchange=drawArch);
+
+/* Views, following random_view() in prepare.py */
+let vi=PICK;
+function makeView(size,lo,hi){const u=(a,b)=>a+(b-a)*rnd(),area=u(lo,hi),r=Math.exp(u(Math.log(3/4),Math.log(4/3))),w=Math.min(1,Math.sqrt(area*r)),h=Math.min(1,Math.sqrt(area/r)),x=u(0,1-w),y=u(0,1-h),flip=rnd()<.5,jit=rnd()<.8;
+  const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d',{willReadFrequently:true});g.save();if(flip){g.translate(size,0);g.scale(-1,1)}
+  g.drawImage(sheet,((vi%R.columns)+x)*32,(Math.floor(vi/R.columns)+y)*32,w*32,h*32,0,0,size,size);g.restore();
+  const D=g.getImageData(0,0,size,size),d=D.data,f=s=>{const q=u(1-s,1+s);return jit?q:1},br=f(.4),co=f(.4),grey=rnd()<.2,sa=f(.2)*(grey?0:1),L=(a,b,c)=>.299*a+.587*b+.114*c,cl=v=>clamp(v,0,255);
+  let m=0;for(let i=0;i<d.length;i+=4){for(let k=0;k<3;k++)d[i+k]=cl(d[i+k]*br);m+=L(d[i],d[i+1],d[i+2])}m/=size*size;
+  for(let i=0;i<d.length;i+=4){const p=[0,1,2].map(k=>cl(m+(d[i+k]-m)*co)),l=L(...p);for(let k=0;k<3;k++)d[i+k]=cl(l+(p[k]-l)*sa)}
+  g.putImageData(D,0,0);return{c,x,y,w,h,note:[flip&&'mirrored',grey?'grey':jit&&'colour changed'].filter(Boolean).join(', ')||'crop only'}}
+function newViews(){const list=[makeView(32,.3,1),makeView(32,.3,1)];if($('vLoc').checked)for(let i=0;i<4;i++)list.push(makeView(16,.05,.3));
+  const o=$('vOut');o.innerHTML='';const add=(c,t,k)=>{const f=document.createElement('div');if(k)f.className=k;f.append(c,Object.assign(document.createElement('div'),{textContent:t}));o.append(f)};
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');g.imageSmoothingEnabled=false;crop(g,vi,0,0,256);
+  list.forEach((v,i)=>{for(const[col,lw]of[['#fff',5],[i<2?'#257de0':'#f47230',3]]){g.strokeStyle=col;g.lineWidth=lw;g.strokeRect(v.x*256+3,v.y*256+3,v.w*256-6,v.h*256-6)}});
+  add(c,'Photo: '+names[R.labels[vi]],'src');list.forEach((v,i)=>add(v.c,(i<2?'Global view ':'Local view ')+(i<2?i+1:i-1)+': '+v.note))}
+$('vNew').onclick=newViews;$('vLoc').onchange=newViews;$('vImg').onclick=()=>{vi=Math.floor(rnd()*R.labels.length);newViews()};
+
+/* SIGReg in two dimensions, as in train.py: returns the value and adds its gradient to G */
+const KN=17,T=Array.from({length:KN},(_,i)=>3*i/(KN-1)),GA=T.map(t=>Math.exp(-t*t/2)),TW=T.map((_,i)=>(i===0||i===KN-1?.5:1)*3/(KN-1));
+function sigreg(Z,off,n,dirs,G,scale){let val=0;for(const a of dirs){const ax=Math.cos(a),ay=Math.sin(a),dx=G?new Float64Array(n):null;
+    for(let k=1;k<KN;k++){const t=T[k];let c=0,s=0;const cs=new Float64Array(n),sn=new Float64Array(n);
+      for(let i=0;i<n;i++){const p=t*(Z[2*(off+i)]*ax+Z[2*(off+i)+1]*ay);c+=cs[i]=Math.cos(p);s+=sn[i]=Math.sin(p)}
+      c=c/n-GA[k];s/=n;const w=GA[k]*TW[k]*2*n/dirs.length;val+=w*(c*c+s*s);
+      if(G)for(let i=0;i<n;i++)dx[i]+=w*2*t/n*(s*cs[i]-c*sn[i])}
+    if(G)for(let i=0;i<n;i++){G[2*(off+i)]+=scale*dx[i]*ax;G[2*(off+i)+1]+=scale*dx[i]*ay}}
+  return val}
+
+/* The small JEPA */
+const LAM=[0,.002,.005,.02,.08,.3,1],B=128,H=48,lay=[[2,H],[H,H],[H,2]];let net,data,toyN,toyLoss;
+function toyStart(){data=[];for(let i=0;i<360;i++){const c=i%3,r=.25+1.35*rnd(),a=c*2.0944+r*1.15+gauss()*.13;data.push([r*Math.cos(a)*1.15,r*Math.sin(a)*1.15,c])}
+  net=lay.map(([a,b])=>{const W=Float64Array.from({length:a*b+b},(_,i)=>i<a*b?gauss()/Math.sqrt(a):0);return{a,b,W,m:new Float64Array(W.length),v:new Float64Array(W.length)}});toyN=0;toyLoss=[0,0]}
+function forward(X,n){const acts=[X];net.forEach((l,k)=>{const P=acts[k],O=new Float64Array(n*l.b);for(let i=0;i<n;i++)for(let j=0;j<l.b;j++){let s=l.W[l.a*l.b+j];for(let q=0;q<l.a;q++)s+=P[i*l.a+q]*l.W[j*l.a+q];O[i*l.b+j]=k<2?Math.tanh(s):s}acts.push(O)});return acts}
+function toyStep(){const lam=LAM[+$('toyL').value],X=new Float64Array(4*B);for(let i=0;i<B;i++){const d=data[Math.floor(rnd()*data.length)];for(let v=0;v<2;v++)for(let k=0;k<2;k++)X[2*(v*B+i)+k]=d[k]+gauss()*.12}
+  const A=forward(X,2*B),Z=A[3],G=new Float64Array(4*B);let inv=0;
+  for(let i=0;i<2*B;i++){const df=(Z[i]-Z[i+2*B])/2;inv+=2*df*df/(4*B);const g=(1-lam)*2*df/(4*B);G[i]+=g;G[i+2*B]-=g}
+  const dirs=Array.from({length:12},()=>rnd()*Math.PI),sg=(sigreg(Z,0,B,dirs,G,lam/2)+sigreg(Z,B,B,dirs,G,lam/2))/2;
+  toyN++;toyLoss=[toyLoss[0]*.95+inv*.05,toyLoss[1]*.95+sg*.05];
+  let D=G;for(let k=2;k>=0;k--){const l=net[k],P=A[k],g=new Float64Array(l.W.length),E=new Float64Array(2*B*l.a);
+    for(let i=0;i<2*B;i++)for(let j=0;j<l.b;j++){const d=D[i*l.b+j];g[l.a*l.b+j]+=d;for(let q=0;q<l.a;q++){g[j*l.a+q]+=d*P[i*l.a+q];E[i*l.a+q]+=d*l.W[j*l.a+q]}}
+    if(k)for(let i=0;i<E.length;i++)E[i]*=1-P[i]*P[i];
+    const c=.005*Math.sqrt(1-.99**toyN)/(1-.9**toyN);for(let i=0;i<g.length;i++){l.m[i]=.9*l.m[i]+.1*g[i];l.v[i]=.99*l.v[i]+.01*g[i]*g[i];l.W[i]-=c*l.m[i]/(Math.sqrt(l.v[i])+1e-8)}D=E}}
+const toyNoise=Array.from({length:1440},()=>gauss()*.12);
+function drawToy(){const n=data.length,X=new Float64Array(4*n);for(let v=0;v<2;v++)data.forEach((d,i)=>{for(let k=0;k<2;k++)X[2*(v*n+i)+k]=d[k]+toyNoise[2*(v*n+i)+k]});
+  const Z=forward(X,2*n)[3];for(const[id,P,lim]of[['toyIn',X,2.2],['toyOut',Z,3.2]]){const[g,w,h]=ctx2d($(id),.82),s=h/2/lim,x=i=>w/2+P[2*i]*s,y=i=>h/2-P[2*i+1]*s;g.fillStyle=C.face;g.fillRect(0,0,w,h);
+    if(id==='toyOut'){g.strokeStyle=C.line;g.lineWidth=1.5;for(const r of[1,2]){g.beginPath();g.arc(w/2,h/2,r*s,0,7);g.stroke()}}
+    data.forEach((d,i)=>{g.strokeStyle=g.fillStyle=[C.a,C.b,C.c][d[2]];g.lineWidth=1.2;g.beginPath();g.moveTo(x(i),y(i));g.lineTo(x(i+n),y(i+n));g.stroke();for(const j of[i,i+n]){g.beginPath();g.arc(x(j),y(j),2.6,0,7);g.fill()}})}
+  let m=[0,0],q=0;for(let i=0;i<2*n;i++){m[0]+=Z[2*i]/2/n;m[1]+=Z[2*i+1]/2/n}for(let i=0;i<2*n;i++)q+=((Z[2*i]-m[0])**2+(Z[2*i+1]-m[1])**2)/4/n;
+  stat($('toyStat'),[['steps',toyN],['distance between views',toyLoss[0].toFixed(3)],['distance from a Gaussian',toyLoss[1].toFixed(2)],['spread of the embeddings (target 1)',Math.sqrt(q).toFixed(2)]]);$('toyLo').textContent='λ = '+LAM[+$('toyL').value]}
+toyStart();for(let i=0;i<150;i++)toyStep();figure($('toyIn'),drawToy);figure($('toyOut'),drawToy);
+const toy=player($('toyIn'),$('toyPlay'),()=>{for(let i=0;i<4;i++)toyStep();drawToy()},!calm);
+$('toyPlay').onclick=()=>toy.set(!toy.on);$('toyReset').onclick=()=>{toyStart();drawToy()};$('toyL').oninput=()=>{drawToy();toy.set(true)};
+{const S=R.none.at(-1),F=R.sigreg.at(-1);$('realCollapse').textContent=`The real model fails in the same way. Switch the opening figure to “Without SIGReg”: after five minutes the embeddings of different photos differ by only about ${S.spread.toFixed(3)}, where the target is 1, and the probe reaches ${pct(S.acc)}. That is worse than the ${pct(R.none[0].acc)} it reached after a single training step, when the network was still practically random. With SIGReg it reaches ${pct(F.acc)}.`}
+
+/* Shadows */
+const NP=300,shapes={Gaussian:()=>[gauss(),gauss()],'Collapsed':()=>[gauss()*.08,gauss()*.08],Stretched:()=>{const a=gauss()*1.35,b=gauss()*.25;return[a*.8-b*.6,a*.6+b*.8]},'Two clumps':()=>[(rnd()<.5?-1:1)*1.15+gauss()*.3,gauss()],Ring:()=>{const a=rnd()*6.283,r=1.41+gauss()*.07;return[r*Math.cos(a),r*Math.sin(a)]}};
+$('sgP').innerHTML=Object.keys(shapes).map((k,i)=>`<label><input type="radio" name="sh" id="sh${i}" value="${k}" ${k==='Two clumps'?'checked':''}>${k}</label>`).join('');
+let cloud;const load=k=>{cloud=new Float64Array(2*NP);for(let i=0;i<NP;i++)cloud.set(shapes[k](),2*i)};load('Two clumps');
+function drawSig(){const deg=+$('sgA').value,a=deg*Math.PI/180,ux=Math.cos(a),uy=Math.sin(a),pr=Array.from({length:NP},(_,i)=>cloud[2*i]*ux+cloud[2*i+1]*uy);
+  {const[g,w,h]=ctx2d($('sgC'),1),R0=Math.min(w,h)/2,s=R0/3.7,X=x=>w/2+x*s,Y=y=>h/2-y*s;g.fillStyle=C.face;g.fillRect(0,0,w,h);
+   for(let d=0;d<360;d+=5){const v=sigreg(cloud,0,NP,[d*Math.PI/180]),q=(d-2.5)*Math.PI/180;g.strokeStyle=C.b;g.globalAlpha=clamp(v/25,.04,1);g.lineWidth=10;g.beginPath();g.arc(w/2,h/2,R0-8,-q-.0873,-q);g.stroke()}g.globalAlpha=1;
+   g.strokeStyle=C.ink;g.lineWidth=2;g.beginPath();g.moveTo(X(-3.3*ux),Y(-3.3*uy));g.lineTo(X(3.3*ux),Y(3.3*uy));g.stroke();
+   g.strokeStyle=C.line;g.lineWidth=1;for(let i=0;i<NP;i+=6){g.beginPath();g.moveTo(X(cloud[2*i]),Y(cloud[2*i+1]));g.lineTo(X(pr[i]*ux),Y(pr[i]*uy));g.stroke()}
+   g.fillStyle=C.a;for(let i=0;i<NP;i++){g.beginPath();g.arc(X(cloud[2*i]),Y(cloud[2*i+1]),3,0,7);g.fill()}
+   g.fillStyle=C.ink;for(const e of[1,-1]){g.beginPath();g.arc(X(3.3*ux*e),Y(3.3*uy*e),7,0,7);g.fill()}}
+  {const[g,w,h]=ctx2d($('sgH'),.36);g.fillStyle=C.face;g.fillRect(0,0,w,h);const n=28,b=new Array(n).fill(0);pr.forEach(p=>{const i=Math.floor((p+3.5)/7*n);if(i>=0&&i<n)b[i]++});const k=h*.86/.62;g.fillStyle=C.a;b.forEach((c,i)=>{const v=Math.min(h-6,c/NP/(7/n)*k);g.fillRect(i*w/n+1,h-v,w/n-2,v)});
+   g.strokeStyle=C.ink;g.lineWidth=2;g.beginPath();for(let i=0;i<=100;i++){const x=-3.5+7*i/100;g.lineTo(i*w/100,h-Math.exp(-x*x/2)/2.5066*k)}g.stroke();g.fillStyle=C.soft;g.font='14px "Instrument Sans",sans-serif';g.fillText('line: target',10,20)}
+  {const[g,w,h]=ctx2d($('sgF'),.36);g.fillStyle=C.face;g.fillRect(0,0,w,h);const Y=v=>h*.62-v*h*.5,M=60,m=[],q=[];for(let i=0;i<=M;i++){const t=3*i/M;let c=0;for(const p of pr)c+=Math.cos(t*p);m.push(c/NP);q.push(Math.exp(-t*t/2))}
+   const X=i=>i*w/M;g.strokeStyle=C.line;g.lineWidth=1;g.beginPath();g.moveTo(0,Y(0));g.lineTo(w,Y(0));g.stroke();g.fillStyle=C.b;g.globalAlpha=.35;g.beginPath();m.forEach((v,i)=>g.lineTo(X(i),Y(v)));for(let i=M;i>=0;i--)g.lineTo(X(i),Y(q[i]));g.fill();g.globalAlpha=1;
+   for(const[s,c]of[[q,C.ink],[m,C.a]]){g.strokeStyle=c;g.lineWidth=2;g.beginPath();s.forEach((v,i)=>g.lineTo(X(i),Y(v)));g.stroke()}g.fillStyle=C.soft;g.font='14px "Instrument Sans",sans-serif';g.textAlign='right';g.fillText('black or white: target, blue: this shadow',w-10,20);g.textAlign='left'}
+  const all=Array.from({length:36},(_,i)=>i*Math.PI/36);stat($('sgStat'),[['penalty for this line',sigreg(cloud,0,NP,[a]).toFixed(1)],['average over all lines',sigreg(cloud,0,NP,all).toFixed(1)]])}
+for(const id of['sgC','sgH','sgF'])figure($(id),drawSig);
+let pushN=0;const push=player($('sgC'),$('sgPush'),()=>{for(let r=0;r<2;r++){const G=new Float64Array(2*NP);sigreg(cloud,0,NP,Array.from({length:16},()=>rnd()*Math.PI),G,1);for(let i=0;i<2*NP;i++)cloud[i]-=.05*G[i]}drawSig();if(++pushN>400)push.set(false)},false,['Let SIGReg push','Stop']);
+$('sgPush').onclick=()=>{pushN=0;push.set(!push.on)};$('sgA').oninput=drawSig;
+document.querySelectorAll('[name=sh]').forEach(r=>r.onchange=()=>{push.set(false);load(r.value);drawSig()});
+{const c=$('sgC'),turn=e=>{const b=c.getBoundingClientRect(),d=Math.atan2(b.top+b.height/2-e.clientY,e.clientX-b.left-b.width/2)*180/Math.PI;$('sgA').value=Math.round((d+360)%180);drawSig()};c.onpointerdown=e=>{c.setPointerCapture(e.pointerId);turn(e)};c.onpointermove=e=>{if(e.buttons)turn(e)}}
+
+/* SVG charts */
+const ticks=(X,Y,xs,ys,fx,fy,x0,x1,y0)=>ys.map(v=>`<line x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${x0-8}" y="${Y(v)+5}" text-anchor="end">${fy(v)}</text>`).join('')+xs.map(v=>`<text x="${X(v)}" y="${y0+22}" text-anchor="middle">${fx(v)}</text>`).join('');
+const base=[.4866,.5339,.5643,.5894,.6009,.6097,.6142,.6213,.6231,.6236],best=[.5365,.5686,.5972,.6185,.6297,.6401,.6452,.6545,.6567,.6584];
+const runs=[['baseline',base,'var(--a)'],['best version',best,'var(--b)']];
+function drawSpeed(){const s=$('sp'),w=s.clientWidth,h=340,x0=50,x1=w-108,y0=h-48,X=t=>x0+(x1-x0)*t/300,Y=a=>y0-(y0-14)*(a-.45)/.23,t=+$('spT').value/100;let o=ticks(X,Y,[0,100,200,300],[.45,.5,.55,.6,.65],v=>v,v=>Math.round(v*100)+'%',x0,x1,y0)+`<text x="${(x0+x1)/2}" y="${h-4}" text-anchor="middle">seconds of training</text><line x1="${x0}" x2="${x1}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--ink)" stroke-dasharray="5 4"/>`;
+  const st=[];for(const[n,d,c]of runs){o+=`<polyline fill="none" stroke="${c}" stroke-width="2.5" points="${d.map((a,i)=>X(30*i+30)+','+Y(a))}"/><text class="s" x="${x1+10}" y="${Y(d[9])+5}">${n}</text>`;const i=d.findIndex(a=>a>=t);if(i>=0)o+=`<line x1="${X(30*i+30)}" x2="${X(30*i+30)}" y1="${Y(d[i])}" y2="${y0}" stroke="${c}" stroke-width="2" stroke-dasharray="2 4"/><circle cx="${X(30*i+30)}" cy="${Y(d[i])}" r="6" fill="${c}" stroke="var(--panel)" stroke-width="2"/>`;st.push([n,i<0?'not reached':30*i+30+' s'])}
+  s.innerHTML=o;$('spO').textContent=(t*100).toFixed(1)+'%';stat($('spStat'),st);
+  s.onpointermove=e=>{const i=clamp(Math.round((e.clientX-s.getBoundingClientRect().left-x0)/(x1-x0)*10)-1,0,9);showTip(e,`${30*i+30} s<br>baseline ${pct(base[i])}<br>best version ${pct(best[i])}`)};s.onpointerleave=hideTip}
+$('spT').oninput=drawSpeed;figure($('sp'),drawSpeed);$('spTab').innerHTML='<tr><th>Seconds</th><th>Baseline</th><th>Best version</th></tr>'+base.map((a,i)=>`<tr><td>${30*i+30}</td><td>${pct(a)}</td><td>${pct(best[i])}</td></tr>`).join('');
+
+const sweep=[[.005,.0002,16,.11071,.4052],[.005,.0002,32,.10611,.4376],[.005,.002,16,.09066,.4603],[.005,.002,32,.08902,.4762],[.02,.0002,16,.19118,.4087],[.02,.0002,32,.18414,.4394],[.02,.002,16,.1505,.4603],[.02,.002,32,.14771,.5021],[.08,.0002,16,.34386,.3981],[.08,.0002,32,.35238,.4227],[.08,.002,16,.25168,.4396],[.08,.002,32,.25888,.4839],[.3,.0002,16,.69681,.3558],[.3,.0002,32,.7602,.4048],[.3,.002,16,.49176,.4238],[.3,.002,32,.54814,.4488]];
+const lams=[.005,.02,.08,.3],rank=v=>v.map(x=>v.filter(y=>y<x).length+(v.filter(y=>y===x).length-1)/2);
+const spear=(a,b)=>{const p=rank(a),q=rank(b),m=(p.length-1)/2,dot=(u,v)=>u.reduce((t,x,i)=>t+(x-m)*(v[i]-m),0);return dot(p,q)/Math.sqrt(dot(p,p)*dot(q,q))};
+function drawScatter(){const s=$('sc'),w=s.clientWidth,h=360,x0=50,x1=w-16,y1=40,y0=h-48,al=+$('scA').value,v=sweep.map(r=>r[3]/r[0]**al),lo=Math.min(...v),hi=Math.max(...v),pad=(hi-lo)*.07,X=x=>x0+(x1-x0)*(x-lo+pad)/(hi-lo+2*pad),Y=a=>y0-(y0-y1)*(a-.34)/.18,xs=[0,1,2,3].map(i=>lo+(hi-lo)*i/3);
+  s.innerHTML=ticks(X,Y,xs,[.35,.4,.45,.5],x=>x.toFixed(2),a=>Math.round(a*100)+'%',x0,x1,y0)+`<text x="${x0}" y="16">λ</text>`+lams.map((l,i)=>`<circle cx="${x0+28+i*68}" cy="11" r="6" fill="var(--o${i+1})"/><text x="${x0+39+i*68}" y="16">${l}</text>`).join('')+`<text x="${(x0+x1)/2}" y="${h-4}" text-anchor="middle">${al?'loss divided by λ to the power of '+al.toFixed(2):'training loss'}</text>`+sweep.map((r,i)=>`<circle data-i="${i}" cx="${X(v[i])}" cy="${Y(r[4])}" r="8" fill="var(--o${lams.indexOf(r[0])+1})" stroke="var(--panel)" stroke-width="2"/>`).join('');
+  $('scO').textContent=al.toFixed(2);stat($('scStat'),[['rank correlation of low loss with high accuracy',spear(v.map(x=>-x),sweep.map(r=>r[4])).toFixed(2)]]);
+  s.onpointermove=e=>{const i=e.target.dataset.i;if(i===undefined)return hideTip();const r=sweep[i];showTip(e,`λ ${r[0]}, learning rate ${r[1]}, width ${r[2]}<br>loss ${r[3].toFixed(3)}, accuracy ${pct(r[4])}`)};s.onpointerleave=hideTip}
+$('scA').oninput=drawScatter;figure($('sc'),drawScatter);$('scTab').innerHTML='<tr><th>λ</th><th>Learning rate</th><th>Width</th><th>Loss</th><th>Accuracy</th></tr>'+sweep.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3].toFixed(3)}</td><td>${pct(r[4])}</td></tr>`).join('');
+
+/* The dry run */
+const ex=[{n:'Baseline',a:.629,s:2,k:1,b:0},
+{n:'Average the weights over time',why:'Averaging late weights should remove noise from small batches at no extra cost.',a:.6199,s:1,k:0,b:.629},
+{n:'Use features from the last two stages',why:'Earlier layers give the probe simpler image information, almost for free.',a:.6424,s:2,k:1,b:.629},
+{n:'4 views of 64 images instead of 2 of 128',why:'More views per image should give a less noisy target.',a:.6426,s:2,k:0,b:.6424},
+{n:'Width 48 instead of 32',why:'More capacity may outweigh fewer steps in five minutes.',a:.6548,s:2,k:1,b:.6424}];
+let le=1,ls=2;
+function drawLoop(){const e=ex[le],need=e.b+.01,out=e.s<2;$('lpName').textContent=`Experiment ${le}: ${e.n}`;
+  const S=[['Propose',e.why],['Check the rules','Only allowed imports, no file access, no reaching into the harness.'],['Train and probe, seed 0',out?`Scores ${pct(e.a)}. It had to beat ${pct(e.b)}, so it stops here.`:`Five minutes, then the probe. It beats the current best of ${pct(e.b)}, so it may go on.`],['Again with seed 1',out?'Not needed. One run was enough to say no.':`Average of both seeds: ${pct(e.a)}.`],['Decide',out?'Dropped after one seed.':`Needs at least ${pct(need)}. ${e.k?'Kept. This is the new best.':'Dropped. A tie is not a gain.'}`]];
+  $('lpS').innerHTML=S.map((x,i)=>`<div class="${i===ls?'now':i<ls?'on':''}"><h3>${x[0]}</h3>${i<=ls?x[1]:''}</div>`).join('');$('lpPrev').disabled=le===1&&ls===0;$('lpNext').disabled=le===4&&ls===4;
+  const s=$('lp'),w=s.clientWidth,h=280,x0=50,x1=w-16,y0=h-34,X=i=>x0+(x1-x0)*(i+.5)/5,Y=a=>y0-(y0-14)*(a-.61)/.05,sh=i=>i<le||(i===le&&ls>=(ex[i].s<2?2:3)),done=i=>i<le||(i===le&&ls===4),hw=Math.min(46,(x1-x0)*.085);
+  let o=ticks(X,Y,[0,1,2,3,4],[.61,.62,.63,.64,.65,.66],i=>i?(w<560?i:'experiment '+i):'baseline',v=>Math.round(v*100)+'%',x0,x1,y0),b=.629,p=`M${X(0)} ${Y(b)}`;
+  for(let i=1;i<5;i++)if(done(i)){p+=`H${X(i)}`;if(ex[i].k){b=ex[i].a;p+=`V${Y(b)}`}}o+=`<path d="${p}" fill="none" stroke="var(--b)" stroke-width="3"/>`;
+  if(!done(le))o+=`<line x1="${X(le)-hw}" x2="${X(le)+hw}" y1="${Y(need)}" y2="${Y(need)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4"/><text x="${X(le)}" y="${Y(need)-9}" text-anchor="middle">needed</text>`;
+  ex.forEach((q,i)=>{if(!sh(i))return;const kept=done(i)&&q.k;o+=`<circle cx="${X(i)}" cy="${Y(q.a)}" r="7" fill="${kept?'var(--b)':'var(--panel)'}" stroke="${kept?'var(--b)':'var(--soft)'}" stroke-width="2.5"/>`;const below=i===3;o+=`<text class="s" x="${X(i)}" y="${Y(q.a)+(below?26:-14)}" text-anchor="middle">${pct(q.a)}</text>`});s.innerHTML=o}
+const move=d=>{let q=(le-1)*5+ls+d;q=clamp(q,0,19);le=1+Math.floor(q/5);ls=q%5;drawLoop()};let lt=0;
+const lp=player($('lpS'),$('lpPlay'),t=>{if(t-lt>1700){lt=t;move(1);if(le===4&&ls===4)lp.set(false)}},false);
+$('lpPlay').onclick=()=>{if(!lp.on){if(le===4&&ls===4){le=1;ls=0;drawLoop()}lt=performance.now()}lp.set(!lp.on)};$('lpPrev').onclick=()=>{lp.set(false);move(-1)};$('lpNext').onclick=()=>{lp.set(false);move(1)};figure($('lp'),drawLoop);
+
+/* Luck */
+const SD=.86,Q=20000,nz=Float32Array.from({length:Q*10},gauss);
+function keepRate(gain,margin,seeds){let k=0;for(let i=0;i<Q;i++){let b=0,c=0;for(let s=0;s<seeds;s++){b+=nz[i*10+s];c+=nz[i*10+5+s]}b*=SD/seeds;c=c*SD/seeds+gain;if(nz[i*10+5]*SD+gain>b&&c>=b+margin)k++}return k/Q}
+function drawLuck(){const g=+$('nzG').value,m=+$('nzM').value,s=+$('nzS').value,k=Math.round(100*keepRate(g,m,s)),f=v=>(v>0?'+':v<0?'−':'')+Math.abs(v)+' points';$('nzGo').textContent=f(g);$('nzMo').textContent=m+' points';$('nzSo').textContent=s;
+  $('nzD').innerHTML=Array.from({length:100},(_,i)=>`<i class="${i<k?'k':''}"></i>`).join('');stat($('nzOut'),[[g>0?'of 100 real improvements kept':'of 100 ideas that do not help kept anyway',k],['longest cost per idea in training time',5*s+' min']])}
+for(const i of['nzG','nzM','nzS'])$(i).oninput=drawLuck;drawLuck();
+{const p=(g,m,s)=>Math.round(100*keepRate(g,m,s));$('nzText').textContent=`Under this estimate, a naive rule with one seed and no margin would keep ${p(0,0,1)} of 100 useless ideas. The rule used here keeps about ${p(0,1,2)}. The price is that a real gain of one point is recognised only about ${p(1,1,2)} times in 100, while a gain of three points almost always gets through. More seeds would help with both, but each one costs five more minutes.`}
+}
+</script></body></html>
