@@ -154,6 +154,14 @@ def test_waiting_for_a_gpu_is_shown_and_not_paid(runner, queue, capsys):
     assert "waiting for a free L4" in capsys.readouterr().err
 
 
+def test_only_the_wait_is_free_if_modal_replaces_the_container(runner, queue, monkeypatch):
+    """A container runs for 100 s and is lost, the next one comes 200 s later and runs for 40 s."""
+    now = queue(300)
+    monkeypatch.setattr(runner, "_has_no_container", lambda: 100 <= now[0] < 300)
+    paid = runner.run("code", 30, 0, "x")[0]["paid_seconds"]
+    assert 140 <= paid <= 140 + modal_runner.QUEUE_MARGIN + 2 * modal_runner.POLL_SECONDS
+
+
 def test_time_in_the_container_is_paid_even_if_modal_reports_no_container(runner, queue, monkeypatch):
     queue(0)
     monkeypatch.setattr(runner, "_has_no_container", lambda: True)

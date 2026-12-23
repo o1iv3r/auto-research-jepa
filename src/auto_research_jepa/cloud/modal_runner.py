@@ -155,7 +155,8 @@ class ModalRunner:
             self._stack.enter_context(app.run())
             self._app_open = True
         call = FUNCTIONS[self.gpu].spawn(code, budget, seed, list(overrides))
-        spawned = time.monotonic()
+        spawned = queued_since = time.monotonic()
+        waited_before = 0.0  # in earlier waits of this call: Modal may replace a container midway
         next_message = 0
         while True:
             left = spawned + CALL_LIMIT - time.monotonic()
@@ -170,10 +171,13 @@ class ModalRunner:
             asked = time.monotonic()
             self._queued = self._has_no_container()
             if self._queued:
-                self._waited = max(0.0, asked - spawned - QUEUE_MARGIN)
-                if asked - spawned >= next_message:
-                    print(f"waiting for a free {self.gpu} on Modal, {asked - spawned:.0f}s so far", file=sys.stderr)
-                    next_message = asked - spawned + 30
+                waiting = asked - queued_since
+                self._waited = waited_before + max(0.0, waiting - QUEUE_MARGIN)
+                if waiting >= next_message:
+                    print(f"waiting for a free {self.gpu} on Modal, {waiting:.0f}s so far", file=sys.stderr)
+                    next_message = waiting + 30
+            else:  # a later wait starts here at the earliest, the time before it is paid
+                queued_since, waited_before, next_message = asked, self._waited, 0
             if asked - spawned >= CALL_LIMIT:
                 if self._queued:
                     raise QueueTimeout(f"no {self.gpu} was free on Modal within {CALL_LIMIT}s")
