@@ -8,7 +8,8 @@ The score is the accuracy of a **linear probe on frozen features** on CIFAR-10. 
 trained without labels. The baseline is [LeJEPA](https://arxiv.org/abs/2511.08544) on a small ResNet.
 
 New to JEPAs? [`docs/index.html`](docs/index.html) explains the method and this setup with interactive
-figures. Open it in a browser, no server needed. `tools/record_explainer.py` recorded the training runs it shows.
+figures, and [`docs/implementation.html`](docs/implementation.html) walks through the PyTorch code of the baseline line
+by line. Open them in a browser, no server needed. `tools/record_explainer.py` recorded the training runs it shows.
 
 ## Quick start
 

@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>LeJEPA in PyTorch, line by line</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161618);--ink:light-dark(#1b1b1e,#ececee);--soft:light-dark(#5f5f66,#a4a4ad);--line:light-dark(#d9d9dd,#3a3a40);--panel:light-dark(#f3f3f1,#212124);--face:light-dark(#fff,#2b2b2f);
+--a:light-dark(#257de0,#338ced);--b:light-dark(#f47230,#e76624);--c:light-dark(#00b894,#00a888);--act:light-dark(#1b1b1e,#ececee);--on:light-dark(#fff,#161618);
+--o1:light-dark(#9cc4f3,#1f4f86);--o2:light-dark(#5b9ce8,#3577c2);--o3:light-dark(#2468bb,#6aabf2);--o4:light-dark(#123b70,#bcdafb);
+--ui:"Instrument Sans",system-ui,sans-serif;--txt:"STIX Two Text",Georgia,serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.6 var(--txt);overflow-x:clip}
+h1,h2,h3{font-family:var(--ui);line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,52px);font-weight:600;letter-spacing:-.02em}
+h2{font-size:clamp(25px,3vw,34px);font-weight:600;letter-spacing:-.015em;margin:clamp(56px,8vw,96px) 0 18px}
+h3{font-size:17px;font-weight:600;margin:0 0 6px}
+p{margin:0 0 18px}
+a{color:inherit;text-decoration-color:var(--a);text-decoration-thickness:2px;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+code{font:.86em ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.wrap{margin:auto;padding-inline:max(16px,4vw)}
+.col{max-width:680px;margin-inline:auto}
+.hero{background:#161618;color:#f4f4f5;color-scheme:dark;padding-block:clamp(24px,4vw,48px) 28px}
+.hero .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px 48px;align-items:end;margin-bottom:18px}
+.hero .top p{margin:0;color:#c9c9cf}
+.hero canvas{cursor:pointer}
+.wrap{max-width:1280px}.lay .col{margin-inline:0;max-width:700px}
+.toc{font:15px/1.35 var(--ui);padding-top:40px}.toc h2{font-size:21px;margin:0 0 14px}.toc ol{list-style:none;margin:0;padding:0}
+.toc>ol{columns:2;column-gap:40px}.toc>ol>li{break-inside:avoid;margin-bottom:16px}.toc b{display:block;color:var(--soft);font-weight:500;margin-bottom:2px}
+.toc a{display:flex;gap:10px;padding:7px 0;text-decoration:none;font-weight:500}.toc a span{flex:0 0 18px;color:var(--soft);font-variant-numeric:tabular-nums}.toc a:hover{text-decoration:underline}
+.toc a[aria-current]{font-weight:700}.toc a[aria-current] span{color:var(--ink)}
+@media(max-width:520px){.toc>ol{columns:1}.toc a{padding:9px 0}}
+@media(min-width:1100px){.lay{display:grid;grid-template-columns:216px minmax(0,1fr);gap:64px}.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto}.toc>ol{columns:1}}
+.math{border-block:1px solid var(--line);margin:22px 0 26px;font:17px/1.6 var(--txt)}.math+.math{margin-top:-27px}
+.math summary{font:600 16px/1.35 var(--ui);min-height:48px;padding:13px 0;list-style:none;display:flex;gap:12px}.math summary::-webkit-details-marker{display:none}
+.math summary::before{content:"+";font-size:22px;line-height:20px;width:14px;color:var(--a)}.math[open] summary::before{content:"−"}
+.math>div{padding:2px 0 10px}.math p{margin:0 0 14px}@media(max-width:520px){.math .katex-display{font-size:.86em}}.katex{font-size:1.08em}.katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0;margin:.7em 0}
+canvas,svg{display:block;width:100%;touch-action:pan-y}
+figure{margin:34px 0 40px}
+.panel{background:var(--panel);padding:clamp(14px,2.4vw,28px)}
+figcaption{font:15px/1.5 var(--ui);color:var(--soft);margin-top:12px;max-width:76ch}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;font:500 15px/1.35 var(--ui)}
+.ctl label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+button,.seg label{font:500 15px var(--ui);min-height:44px;padding:0 16px;border:1px solid var(--line);background:var(--face);color:var(--ink);border-radius:6px;cursor:pointer}
+button.go{background:var(--act);color:var(--on);border-color:var(--act);min-width:92px}
+button:disabled{opacity:.4;cursor:default}
+.seg{display:flex;flex-wrap:wrap;border:0;margin:0;padding:0;gap:6px}
+.seg label{display:flex;align-items:center;position:relative}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg label:has(:checked){background:var(--act);color:var(--on);border-color:var(--act)}
+.seg label:has(:focus-visible){outline:3px solid var(--a);outline-offset:2px}
+input[type=range]{accent-color:var(--act);height:44px;width:200px;max-width:100%;margin:0;cursor:pointer}
+.ctl .grow{flex:1 1 220px;display:grid;grid-template-columns:auto 1fr;gap:0 10px}.grow input{width:100%;grid-column:1/-1;height:32px}.grow output{font-weight:700}
+.out{font:500 15px/1.4 var(--ui);display:flex;flex-wrap:wrap;gap:8px 34px;margin:14px 0 0}
+.out div{min-width:96px}.out b{display:block;font-size:27px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:16px}
+.near{display:flex;gap:8px 12px;flex-wrap:wrap;align-items:flex-end;font:14px/1.3 var(--ui);min-height:96px}
+.near canvas{width:56px;height:56px;image-rendering:pixelated;margin-bottom:4px;cursor:default}
+.near .me canvas{width:72px;height:72px}
+.near span{display:block;text-align:center}.near .me{margin-right:14px}.near .off{opacity:.72;text-decoration:line-through}
+.eq u{white-space:nowrap}.eq{font-size:clamp(17px,2.4vw,20px);text-align:center;margin:26px 0;line-height:1.9}
+.eq u{text-decoration-thickness:4px;text-underline-offset:8px}.u1{text-decoration-color:var(--a)}.u2{text-decoration-color:var(--b)}
+.views{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start;margin-top:16px;font:14px/1.35 var(--ui)}
+.views canvas{image-rendering:pixelated;width:clamp(96px,16vw,176px);height:auto;aspect-ratio:1}
+.views>div{width:min-content}.views .src canvas{width:clamp(200px,34vw,380px)}
+.steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;margin:16px 0;font:15px/1.4 var(--ui)}
+.steps div{background:var(--face);padding:14px;min-height:148px;opacity:.45;transition:opacity .3s,background .3s,color .3s}
+.steps .on{opacity:1}.steps .now{background:var(--act);color:var(--on);opacity:1}
+.dots{display:grid;grid-template-columns:repeat(25,minmax(0,1fr));gap:clamp(2px,.6vw,6px);margin-top:18px}
+.dots i{aspect-ratio:1;border-radius:50%;border:2px solid var(--soft)}.dots i.k,.key.k{background:var(--b);border-color:var(--b)}.dots i.c,.key.c{background:var(--soft)}.key{display:inline-block;width:13px;height:13px;border:2px solid var(--soft);border-radius:50%;margin-right:6px;vertical-align:-1px}.bets{margin:26px 0 30px}.bets>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:6px 40px;padding:18px 0 6px;border-top:1px solid var(--line)}.bets h3{font-size:18px;line-height:1.3}.bets p{margin:0 0 12px;font-size:17px;line-height:1.5}@media(max-width:700px){.bets>div{grid-template-columns:minmax(0,1fr)}}.rule{padding-left:22px;margin:0 0 18px}.rule li{margin-bottom:8px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 48px;margin:26px 0}
+.cols li{padding:9px 0;border-top:1px solid var(--line)}.cols ul{list-style:none;margin:0;padding:0;font-size:17px;line-height:1.45}
+table{border-collapse:collapse;width:100%;font:15px/1.4 var(--ui);font-variant-numeric:tabular-nums}td,th{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line)}
+details{font:15px var(--ui);margin-top:10px}summary{cursor:pointer;min-height:36px;padding-top:8px}.scroll{overflow-x:auto}
+pre{overflow-x:auto;background:var(--panel);padding:14px 16px;margin:0 0 8px;font:14px/1.6 ui-monospace,Menlo,Consolas,monospace}
+.cmd{margin:0 0 22px;font:16px/1.5 var(--ui)}.cmd p{margin:0 0 8px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--act);color:var(--on);font:14px/1.4 var(--ui);padding:6px 10px;border-radius:4px;max-width:240px;display:none}
+svg text{font:14px var(--ui);fill:var(--soft)}svg .s{fill:var(--ink);font-weight:600}
+.flow{stroke-dasharray:3 9;stroke-linecap:round;animation:f 1s linear infinite paused}.run .flow{animation-play-state:running}@keyframes f{to{stroke-dashoffset:-12}}
+ol.ref{font-size:16px;padding-left:22px}
+footer{padding-block:40px 64px}
+@media(max-width:760px){.hero .top,.cols{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.steps div{min-height:0;padding:10px 14px}.cols ul{margin-bottom:24px}body{font-size:17px}}
+@media(max-width:560px){.two{grid-template-columns:minmax(0,1fr)}.near canvas{width:44px;height:44px}.near .me canvas{width:56px;height:56px}.near{gap:8px}}
+@media(prefers-reduced-motion:reduce){.flow{animation:none}*{transition:none!important}}
+.hero h1{margin-bottom:14px}.hero p{max-width:680px;margin:0;color:#c9c9cf}.toc>ol{columns:2}.toc a{padding:6px 0}@media(min-width:1100px){.toc>ol{columns:1}}
+main{container-type:inline-size}@media(min-width:1100px){main pre{width:100cqw;font-size:13px}}.dia{min-width:760px;height:auto}.dia text{font-size:13px}.dia a{text-decoration:none}.dia a:hover rect{stroke:var(--ink)}main>.scroll{margin:0 0 8px}main table{min-width:560px}main ul,main ol{margin:0 0 18px;padding-left:22px}main li{margin-bottom:8px}.toc ol{padding:0;margin:0}
+.src span{display:inline-block;width:34px;color:var(--soft);user-select:none}.src em{color:var(--soft);font-style:normal}pre{margin-bottom:18px}pre b{font-weight:600;color:var(--o3)}
+.ln{list-style:none;padding:0!important}.ln li{padding-left:92px;position:relative}.ln li>b:first-child{position:absolute;left:0;font:600 14px/1.9 var(--ui);color:var(--soft)}
+.try{font:600 14px var(--ui);color:var(--o3);margin:0 0 6px}select{font:500 15px var(--ui);min-height:40px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--face);color:var(--ink)}
+.q{border-bottom:1px solid var(--line);font:17px/1.6 var(--txt);margin:0}.q summary{font:500 16px/1.4 var(--ui);padding:12px 0}.q p{margin:0 0 14px}
+@media(max-width:520px){.ln li{padding-left:0}.ln li>b:first-child{position:static;margin-right:6px}pre{font-size:12.5px}}</style></head><body>
+<header class="hero"><div class="wrap"><h1>LeJEPA in PyTorch, line by line</h1>
+<p>A walk through <code>experiment/train_a10.py</code>, the 154-line file that trains this project’s baseline. The goal is that you could close it and write it again, and know why each line is there.</p></div></header>
+<div class="wrap lay"><nav class="toc" aria-labelledby="tocT"><h2 id="tocT">Contents</h2><ol>
+<li><a href="#step"><span>1</span>One training step</a></li><li><a href="#contract"><span>2</span>The contract</a></li><li><a href="#views"><span>3</span>The views</a></li><li><a href="#block"><span>4</span>The residual block</a></li><li><a href="#encoder"><span>5</span>The encoder</a></li><li><a href="#projector"><span>6</span>The projector</a></li><li><a href="#layout"><span>7</span>From views to z</a></li><li><a href="#inv"><span>8</span>The invariance term</a></li><li><a href="#sigreg"><span>9</span>SIGReg</a></li><li><a href="#balance"><span>10</span>Balancing the two</a></li><li><a href="#opt"><span>11</span>Optimizer and schedule</a></li><li><a href="#loop"><span>12</span>The loop and the GPU</a></li><li><a href="#after"><span>13</span>After training</a></li><li><a href="#rebuild"><span>14</span>Write it yourself</a></li></ol></nav>
+<main>
+<div class="col"><p style="margin-top:40px">For the ideas behind the method, read <a href="index.html">the main explainer</a> first. This page is about the code. The excerpts are copied from the file with their line numbers. <code>experiment/train.py</code>, the CPU version, differs only in three settings: <code>WIDTH=32</code>, <code>STEM_STRIDE=2</code>, <code>BATCH_SIZE=128</code>.</p>
+<p>The examples marked <b>Try it</b> were run on a CPU, and the output shown is real. To follow along:</p>
+<pre>cd experiment
+uv run python
+&gt;&gt;&gt; import torch
+&gt;&gt;&gt; import train_a10 as t</pre>
+
+<h2 id="step">1. One training step</h2>
+<p>This is everything the file builds. Line numbers refer to <code>train_a10.py</code>:</p></div><figure><div class="panel"><div class="scroll"><svg class="dia" viewBox="0 0 860 482" role="img" aria-label="Two views of each photo pass through one encoder and a projector. The embeddings z feed the invariance term and SIGReg, which add up to the loss. After training only the encoder output h is used, by a linear probe."><defs><marker id="ah0" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--ink)"/></marker></defs><rect x="2" y="72" width="92" height="70" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="48.0" y="103.0" text-anchor="middle" class="s">256 photos</text><text x="48.0" y="120.0" text-anchor="middle">3 × 32 × 32</text><a href="#views"><rect x="150" y="42" width="92" height="56" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="196.0" y="66.0" text-anchor="middle" class="s">view 1</text><text x="196.0" y="83.0" text-anchor="middle">3 × 32 × 32</text><rect x="150" y="116" width="92" height="56" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="196.0" y="140.0" text-anchor="middle" class="s">view 2</text><text x="196.0" y="157.0" text-anchor="middle">3 × 32 × 32</text></a><path d="M94 107 L120 107 L120 70 L148 70" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M120 107 L120 144 L148 144" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><text x="196" y="30" text-anchor="middle">line 137</text><path d="M242 70 L268 70 L268 107 L298 107" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M242 144H268V107" fill="none" stroke="var(--ink)" stroke-width="1.5"/><text x="262" y="196" text-anchor="middle">cat: 512 images</text><a href="#encoder"><rect x="286" y="38" width="572" height="140" rx="8" fill="none" stroke="var(--a)" stroke-width="2"/><text x="288" y="29" text-anchor="start" class="s">Encoder, lines 68–83. Kept and scored</text><rect x="300" y="50" width="98" height="116" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><rect x="327.0" y="58.0" width="44" height="44" fill="var(--a)" opacity=".3"/><text x="349" y="120" text-anchor="middle" class="s">stem</text><text x="349" y="138" text-anchor="middle">64 × 32 × 32</text><text x="349" y="155" text-anchor="middle">line 71</text><rect x="412" y="50" width="98" height="116" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><rect x="439.0" y="58.0" width="44" height="44" fill="var(--a)" opacity=".3"/><text x="461" y="120" text-anchor="middle" class="s">stage 1</text><text x="461" y="138" text-anchor="middle">64 × 32 × 32</text><text x="461" y="155" text-anchor="middle">1 block</text><rect x="524" y="50" width="98" height="116" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><rect x="558.0" y="65.0" width="30" height="30" fill="var(--a)" opacity=".3"/><text x="573" y="120" text-anchor="middle" class="s">stage 2</text><text x="573" y="138" text-anchor="middle">128 × 16 × 16</text><text x="573" y="155" text-anchor="middle">stride 2</text><rect x="636" y="50" width="98" height="116" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><rect x="675.0" y="70.0" width="20" height="20" fill="var(--a)" opacity=".3"/><text x="685" y="120" text-anchor="middle" class="s">stage 3</text><text x="685" y="138" text-anchor="middle">256 × 8 × 8</text><text x="685" y="155" text-anchor="middle">stride 2</text><rect x="748" y="50" width="98" height="116" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><rect x="794" y="58" width="6" height="44" fill="var(--a)" opacity=".6"/><text x="797" y="120" text-anchor="middle" class="s">mean</text><text x="797" y="138" text-anchor="middle">256</text><text x="797" y="155" text-anchor="middle">line 83</text><path d="M398 107 L412 107" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M510 107 L524 107" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M622 107 L636 107" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M734 107 L748 107" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/></a><path d="M797 166 L797 216 L51 216 L51 262" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><text x="424" y="209" text-anchor="middle">h: 512 images × 256 features</text><rect x="2" y="264" width="98" height="60" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="51.0" y="281.5" text-anchor="middle" class="s">h</text><text x="51.0" y="298.5" text-anchor="middle">512 × 256</text><text x="51.0" y="315.5" text-anchor="middle">line 139</text><path d="M100 294 L150 294" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><a href="#projector"><rect x="140" y="252" width="346" height="84" rx="8" fill="none" stroke="var(--soft)" stroke-width="2" stroke-dasharray="6 5"/><text x="142" y="243" text-anchor="start" class="s">Projector, lines 86–95. Thrown away after training</text><rect x="152" y="264" width="98" height="60" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="201" y="290" text-anchor="middle">Linear, BN,</text><text x="201" y="308" text-anchor="middle">ReLU → 512</text><rect x="264" y="264" width="98" height="60" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="313" y="290" text-anchor="middle">Linear, BN,</text><text x="313" y="308" text-anchor="middle">ReLU → 512</text><rect x="376" y="264" width="98" height="60" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="425" y="290" text-anchor="middle">Linear</text><text x="425" y="308" text-anchor="middle">→ 64</text><path d="M250 294 L262 294" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M362 294 L374 294" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/></a><a href="#layout"><rect x="532" y="258" width="112" height="72" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="588.0" y="281.5" text-anchor="middle" class="s">z</text><text x="588.0" y="298.5" text-anchor="middle">2 × 256 × 64</text><text x="588.0" y="315.5" text-anchor="middle">line 143</text></a><path d="M474 294 L530 294" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><a href="#inv"><rect x="704" y="236" width="154" height="56" rx="5" fill="var(--face)" stroke="var(--b)" stroke-width="1.5"/><text x="781.0" y="260.0" text-anchor="middle" class="s">invariance</text><text x="781.0" y="277.0" text-anchor="middle">lines 145–146</text></a><a href="#sigreg"><rect x="704" y="420" width="154" height="56" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="781.0" y="444.0" text-anchor="middle" class="s">sigreg(z)</text><text x="781.0" y="461.0" text-anchor="middle">lines 98–110</text></a><a href="#balance"><rect x="704" y="334" width="154" height="46" rx="5" fill="var(--panel)" stroke="var(--soft)" stroke-width="1.5"/><text x="781.0" y="353.0" text-anchor="middle" class="s">loss</text><text x="781.0" y="370.0" text-anchor="middle">line 147</text></a><path d="M644 280 L674 280 L674 264 L702 264" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M644 308 L674 308 L674 448 L702 448" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><path d="M781 292 L781 332" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><text x="790" y="317" text-anchor="start">× 0.98</text><path d="M781 420 L781 382" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah0)"/><text x="790" y="406" text-anchor="start">× 0.02</text><a href="#after"><rect x="2" y="420" width="200" height="56" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="5 4"/><text x="102.0" y="444.0" text-anchor="middle" class="s">linear probe → val_acc</text><text x="102.0" y="461.0" text-anchor="middle">benchmark/probe.py</text></a><path d="M51 324 L51 418" fill="none" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="4 4" marker-end="url(#ah0)"/><text x="62" y="376" text-anchor="start">after training only</text></svg></div></div><figcaption>The whole model with the baseline’s settings. Click a part to jump to its section. The squares show how the image shrinks while the number of channels grows. The loss sends its gradient back along all solid arrows as far as the stem.</figcaption></figure><div class="col"><p>And this is the code for one pass through the picture. It runs about 11,700 times in five minutes:</p>
+<pre class="src"><span>137</span>        views = task.views(BATCH_SIZE, GLOBAL_VIEWS, LOCAL_VIEWS)
+<span>138</span>        with torch.autocast(device.type, dtype=torch.bfloat16):
+<span>139</span>            h = encoder(torch.cat(views[:GLOBAL_VIEWS]))
+<span>140</span>            if LOCAL_VIEWS:
+<span>141</span>                h = torch.cat([h, encoder(torch.cat(views[GLOBAL_VIEWS:]))])
+<span>142</span>            z = projector(h)
+<span>143</span>        z = z.float().view(len(views), BATCH_SIZE, -1)
+<span>144</span>
+<span>145</span>        center = z[:GLOBAL_VIEWS].mean(0)
+<span>146</span>        invariance = (z - center).square().mean()
+<span>147</span>        loss = (1 - LAMBDA) * invariance + LAMBDA * sigreg(z)
+<span>148</span>
+<span>149</span>        opt.zero_grad(set_to_none=True)
+<span>150</span>        loss.backward()
+<span>151</span>        opt.step()</pre>
+<p>In words: take 256 photos, make two random versions of each, and send all 512 images through one network. Pull the two results for each photo together, and push all results as a group towards a round Gaussian cloud. The shapes tell the same story:</p></div>
+<div class="scroll"><table><tr><th>Variable</th><th>Shape</th><th>What it holds</th></tr>
+<tr><td><code>views</code></td><td>list of 2 × (256, 3, 32, 32)</td><td>Two versions of the same 256 photos, in the same order</td></tr>
+<tr><td><code>torch.cat(views)</code></td><td>(512, 3, 32, 32)</td><td>All of version 1, then all of version 2</td></tr>
+<tr><td><code>h</code></td><td>(512, 256)</td><td>Features from the encoder. This is what gets scored in the end</td></tr>
+<tr><td><code>z</code> from the projector</td><td>(512, 64)</td><td>Embeddings. Only the loss uses them</td></tr>
+<tr><td><code>z</code> after <code>.view</code></td><td>(2, 256, 64)</td><td>The same numbers, addressed as (view, photo, dimension)</td></tr>
+<tr><td><code>center</code></td><td>(256, 64)</td><td>One target per photo: the mean of its views</td></tr>
+<tr><td><code>loss</code></td><td>()</td><td>One number</td></tr></table></div>
+<div class="col"><p style="margin-top:18px">Three letters return throughout: <b>V</b> = 2 views, <b>B</b> = 256 photos, <b>D</b> = 64 embedding dimensions.</p>
+<p>Notice what is missing. There is no label, no second “teacher” network, no predictor and no <code>detach()</code>. Many self-supervised methods need one of the last three to avoid collapse. Here <code>sigreg</code> does that job alone.</p>
+
+<h2 id="contract">2. The contract</h2>
+<p>The harness imports this file, calls <code>train(task)</code> and expects an encoder back. That is all the two know about each other:</p>
+<ul><li><b>In:</b> <code>task</code> hands out random views and knows the time. It has no labels to give.</li>
+<li><b>Out:</b> an <code>nn.Module</code> that turns images (B, 3, 32, 32) into features (B, at most 512).</li></ul>
+<p>The settings are plain module-level constants:</p>
+<pre class="src"><span>35</span><em># Hyperparameters. Upper-case names can be overridden with `jepa-run --set NAME=VALUE`.</em>
+<span>36</span>WIDTH = 64  <em># channels of the first stage, doubled in each of the next two</em>
+<span>37</span>BLOCKS = 1  <em># residual blocks per stage</em>
+<span>38</span>STEM_STRIDE = 1  <em># full resolution, 2 is about 4x cheaper</em>
+<span>39</span>PROJ_HIDDEN = 512
+<span>40</span>PROJ_DIM = 64
+<span>41</span>BATCH_SIZE = 256  <em># images per step</em>
+<span>42</span>GLOBAL_VIEWS = 2  <em># 32x32 crops per image</em>
+<span>43</span>LOCAL_VIEWS = 0  <em># 16x16 crops per image</em>
+<span>44</span>LAMBDA = 0.02  <em># weight of SIGReg against the invariance term</em>
+<span>45</span>NUM_SLICES = 256  <em># random projections per SIGReg evaluation</em>
+<span>46</span>LR = 2e-3
+<span>47</span>WEIGHT_DECAY = 5e-2
+<span>48</span>WARMUP = 0.05  <em># fraction of the time budget</em></pre>
+<p>The functions look these names up when they run, not when they are defined. That is why <code>jepa-run --set WIDTH=64</code> works: the harness changes the constant after importing the file and before calling <code>train</code>. A setting used as a default argument, such as <code>def f(w=WIDTH)</code>, would be frozen at import and silently ignore <code>--set</code>.</p>
+
+<h2 id="views">3. The views</h2>
+<p><code>task.views(256, 2, 0)</code> takes the next 256 photos of a shuffled list and calls <code>random_view</code> on them twice. That function belongs to the fixed part, <code>benchmark/preprocessing.py</code>. Each call draws, for every photo separately:</p>
+<ol><li><b>A crop</b> covering 30% to 100% of the area, stretched slightly, resized back to 32 × 32.</li><li><b>A mirror flip</b>, half the time.</li><li><b>Brightness and contrast</b> changed by up to 40%, saturation by up to 20%, for 80% of the views.</li><li><b>Grayscale</b> for 20%.</li><li><b>Normalization</b> with the mean and spread of each colour channel.</li></ol>
+<p>Crop and flip are a single operation: a small matrix per photo says where each output pixel looks in the input, and <code>grid_sample</code> reads all 256 crops at once on the GPU. A flip is just a negative width in that matrix.</p>
+<p>These choices decide what the model learns. The loss rewards the encoder for ignoring whatever differs between two views, so this list is the definition of “irrelevant”. The agent may choose how many views to use, but not how they are drawn.</p>
+
+<h2 id="block">4. The residual block</h2>
+<pre class="src"><span>51</span>class Block(nn.Module):
+<span>52</span>    def __init__(self, c_in, c_out, stride):
+<span>53</span>        super().__init__()
+<span>54</span>        self.conv1 = nn.Conv2d(c_in, c_out, 3, stride, 1, bias=False)
+<span>55</span>        self.bn1 = nn.BatchNorm2d(c_out)
+<span>56</span>        self.conv2 = nn.Conv2d(c_out, c_out, 3, 1, 1, bias=False)
+<span>57</span>        self.bn2 = nn.BatchNorm2d(c_out)
+<span>58</span>        self.skip = None
+<span>59</span>        if stride != 1 or c_in != c_out:
+<span>60</span>            self.skip = nn.Sequential(nn.Conv2d(c_in, c_out, 1, stride, bias=False), nn.BatchNorm2d(c_out))
+<span>61</span>
+<span>62</span>    def forward(self, x):
+<span>63</span>        h = F.relu(self.bn1(self.conv1(x)))
+<span>64</span>        h = self.bn2(self.conv2(h))
+<span>65</span>        return F.relu(h + (x if self.skip is None else self.skip(x)))</pre></div><figure><div class="panel"><div class="scroll"><svg class="dia" viewBox="0 0 862 172" role="img" aria-label="A residual block: the main path runs through two convolutions, the shortcut through a 1 by 1 convolution, and both are added before the last ReLU."><defs><marker id="ah1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--ink)"/></marker></defs><rect x="2" y="80" width="92" height="56" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="48.0" y="104.0" text-anchor="middle" class="s">x</text><text x="48.0" y="121.0" text-anchor="middle">64 × 32 × 32</text><rect x="136" y="80" width="104" height="56" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="188.0" y="104.0" text-anchor="middle" class="s">conv1 3×3</text><text x="188.0" y="121.0" text-anchor="middle">stride 2</text><rect x="264" y="80" width="62" height="56" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="295.0" y="104.0" text-anchor="middle" class="s">bn1</text><text x="295.0" y="121.0" text-anchor="middle">line 63</text><rect x="350" y="80" width="62" height="56" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="381.0" y="104.0" text-anchor="middle" class="s">ReLU</text><text x="381.0" y="121.0" text-anchor="middle">line 63</text><rect x="436" y="80" width="104" height="56" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="488.0" y="104.0" text-anchor="middle" class="s">conv2 3×3</text><text x="488.0" y="121.0" text-anchor="middle">line 64</text><rect x="564" y="80" width="62" height="56" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="595.0" y="104.0" text-anchor="middle" class="s">bn2</text><text x="595.0" y="121.0" text-anchor="middle">line 64</text><path d="M94 108 L134 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><path d="M240 108 L262 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><path d="M326 108 L348 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><path d="M412 108 L434 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><path d="M540 108 L562 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><path d="M626 108 L652 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><path d="M680 108 L702 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><circle cx="666" cy="108" r="13" fill="var(--face)" stroke="var(--ink)" stroke-width="1.5"/><text x="666" y="113" text-anchor="middle" class="s">+</text><rect x="704" y="80" width="58" height="56" rx="5" fill="var(--face)" stroke="var(--a)" stroke-width="1.5"/><text x="733.0" y="104.0" text-anchor="middle" class="s">ReLU</text><text x="733.0" y="121.0" text-anchor="middle">line 65</text><path d="M762 108 L774 108" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><rect x="776" y="80" width="84" height="56" rx="5" fill="var(--face)" stroke="var(--soft)" stroke-width="1.5"/><text x="818.0" y="104.0" text-anchor="middle" class="s">out</text><text x="818.0" y="121.0" text-anchor="middle">128 × 16 × 16</text><path d="M114 108 L114 32 L262 32" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><rect x="264" y="6" width="240" height="52" rx="5" fill="var(--face)" stroke="var(--b)" stroke-width="1.5"/><text x="384.0" y="28.0" text-anchor="middle" class="s">skip: conv 1×1, stride 2, then BN</text><text x="384.0" y="45.0" text-anchor="middle">line 60</text><path d="M504 32 L666 32 L666 93" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah1)"/><text x="384" y="164" text-anchor="middle">The main path learns a correction to x</text></svg></div></div><figcaption><code>Block(64, 128, 2)</code>, the first block of stage 2. In stage 1 the shapes already match, <code>self.skip</code> is <code>None</code>, and the orange box is just a line.</figcaption></figure><div class="col">
+<ul class="ln"><li><b>54–57</b> Two 3 × 3 convolutions, each followed by batch normalization. <code>bias=False</code> because batch norm subtracts the mean straight away and has its own offset, so a bias would have no effect.</li>
+<li><b>58–60</b> The shortcut. If input and output have the same shape, it is the input itself. If not, a 1 × 1 convolution matches the channels and the resolution, since otherwise the addition in line 65 would fail.</li>
+<li><b>63–64</b> The first convolution gets a ReLU, the second does not yet.</li>
+<li><b>65</b> Add, then ReLU. The two convolutions only have to learn a <i>correction</i> to the input, and the gradient has a direct way back through the addition.</li></ul>
+<p>The first convolution carries the stride, so all the work after it happens at the smaller size.</p>
+
+<h2 id="encoder">5. The encoder</h2>
+<pre class="src"><span>68</span>class Encoder(nn.Module):
+<span>69</span>    def __init__(self):
+<span>70</span>        super().__init__()
+<span>71</span>        self.stem = nn.Sequential(nn.Conv2d(3, WIDTH, 3, STEM_STRIDE, 1, bias=False), nn.BatchNorm2d(WIDTH), nn.ReLU())
+<span>72</span>        layers, c_in = [], WIDTH
+<span>73</span>        for stage in range(3):
+<span>74</span>            c_out = WIDTH * 2**stage
+<span>75</span>            for i in range(BLOCKS):
+<span>76</span>                layers.append(Block(c_in, c_out, 2 if stage &gt; 0 and i == 0 else 1))
+<span>77</span>                c_in = c_out
+<span>78</span>        self.layers = nn.Sequential(*layers)
+<span>79</span>        self.dim = c_in
+<span>80</span>
+<span>81</span>    def forward(self, x):
+<span>82</span>        x = x.contiguous(memory_format=torch.channels_last)
+<span>83</span>        return self.layers(self.stem(x)).mean((2, 3))</pre>
+<ul class="ln"><li><b>71</b> The stem turns 3 colour channels into 64. An ImageNet ResNet would shrink the image fourfold here. At 32 × 32 there is nothing to spare, so the stride is 1.</li>
+<li><b>72–77</b> Three stages. Channels double (64, 128, 256) while height and width halve (32, 16, 8). <code>2 if stage &gt; 0 and i == 0</code> puts the stride into the first block of stages 2 and 3 only. <code>c_in</code> remembers what the previous block produced.</li>
+<li><b>79</b> <code>self.dim</code> is the number of features, <code>4 * WIDTH</code>. The projector needs it, and it must stay at or below 512, so <code>WIDTH=128</code> is the limit for this layout.</li>
+<li><b>82</b> <code>channels_last</code> stores the colour channels of a pixel next to each other. The values do not change, convolutions on a GPU just run faster. The weights are converted in line 121.</li>
+<li><b>83</b> <code>.mean((2, 3))</code> averages over all 8 × 8 positions. What remains is how strongly each of the 256 patterns occurs, not where. The same line also works for 16 × 16 local views, because no layer depends on the image size.</li></ul>
+<p>The features are never negative, because every block ends in a ReLU and an average of non-negative numbers is not negative. That is fine for the probe but could never match a Gaussian centred at zero. It is one reason why the loss is not applied to <code>h</code>.</p>
+<p>Change the settings and see what each layer produces and costs:</p></div>
+<figure><div class="panel"><div class="ctl" id="cfg">
+<label>WIDTH<select id="cW"><option>32<option selected>64<option>128</select></label><label>STEM_STRIDE<select id="cS"><option>1<option>2</select></label><label>BLOCKS<select id="cB"><option>1<option>2<option>3</select></label><label>BATCH_SIZE<select id="cN"><option>128<option selected>256<option>512</select></label><label>GLOBAL_VIEWS<select id="cV"><option>2<option>3<option>4</select></label></div>
+<div class="scroll"><table id="cT"></table></div><div class="out" id="cO"></div></div>
+<figcaption>Computed in your browser with the same rules as the code. Multiplications are for the convolutions of one 32 × 32 image. Doubling <code>WIDTH</code> costs about four times as much, and so does going from stride 2 to 1, but the stride adds no parameters.</figcaption></figure>
+<div class="col">
+<h2 id="projector">6. The projector</h2>
+<pre class="src"><span>86</span>def make_projector(dim):
+<span>87</span>    return nn.Sequential(
+<span>88</span>        nn.Linear(dim, PROJ_HIDDEN, bias=False),
+<span>89</span>        nn.BatchNorm1d(PROJ_HIDDEN),
+<span>90</span>        nn.ReLU(),
+<span>91</span>        nn.Linear(PROJ_HIDDEN, PROJ_HIDDEN, bias=False),
+<span>92</span>        nn.BatchNorm1d(PROJ_HIDDEN),
+<span>93</span>        nn.ReLU(),
+<span>94</span>        nn.Linear(PROJ_HIDDEN, PROJ_DIM),
+<span>95</span>    )</pre>
+<p>A plain network with two hidden layers: 256 → 512 → 512 → 64. The last layer has no batch norm and no ReLU, because the embeddings should be free to take any value, as a Gaussian does. It keeps its bias, since no batch norm follows to provide the offset.</p>
+<p><b>Why have it at all, when it is thrown away?</b> The loss asks for two views to look identical, which also punishes useful information, such as colour, that the augmentations happen to change. The projector gives that pressure a place to act. The encoder in front of it can keep more than the loss would like. This is a common explanation in the field, not something this project has tested. You can: probe <code>z</code> instead of <code>h</code>.</p>
+
+<h2 id="layout">7. From views to z</h2>
+<pre class="src"><span>137</span>        views = task.views(BATCH_SIZE, GLOBAL_VIEWS, LOCAL_VIEWS)
+<span>138</span>        with torch.autocast(device.type, dtype=torch.bfloat16):
+<span>139</span>            h = encoder(torch.cat(views[:GLOBAL_VIEWS]))
+<span>140</span>            if LOCAL_VIEWS:
+<span>141</span>                h = torch.cat([h, encoder(torch.cat(views[GLOBAL_VIEWS:]))])
+<span>142</span>            z = projector(h)
+<span>143</span>        z = z.float().view(len(views), BATCH_SIZE, -1)</pre>
+<ul class="ln"><li><b>138</b> <code>autocast</code> runs convolutions and matrix products in <code>bfloat16</code>, which is half the size of the usual numbers and faster.</li>
+<li><b>139</b> Both views go through the encoder as <i>one</i> batch of 512. That is faster than two calls, and batch norm computes its mean and spread over both views together.</li>
+<li><b>140–141</b> Local views are 16 × 16, so they cannot share a tensor with the 32 × 32 ones and get their own call. The baseline has none.</li>
+<li><b>143</b> Back to full precision, then unfold the view dimension.</li></ul>
+<p><b>The order in <code>.view</code> matters more than it looks.</b> <code>cat</code> put all photos of view 1 first, so the view index has to come first too. Swapped, the code would still run, but would compare different photos with each other:</p></div><figure><div class="panel"><div class="scroll"><svg class="dia" viewBox="0 0 800 292" role="img" aria-label="Six embeddings of three photos in two views. Reshaped to view by photo, each column holds one photo. Reshaped the other way, columns mix different photos."><defs><marker id="ah2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--ink)"/></marker></defs><rect x="2" y="90" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="23.0" y="114" text-anchor="middle" class="s">A1</text><rect x="48" y="90" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="69.0" y="114" text-anchor="middle" class="s">B1</text><rect x="94" y="90" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="115.0" y="114" text-anchor="middle" class="s">C1</text><rect x="140" y="90" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="161.0" y="114" text-anchor="middle" class="s">A2</text><rect x="186" y="90" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="207.0" y="114" text-anchor="middle" class="s">B2</text><rect x="232" y="90" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="253.0" y="114" text-anchor="middle" class="s">C2</text><text x="139" y="72" text-anchor="middle">projector output: view 1, then view 2</text><path d="M280 109 L330 109 L330 54 L388 54" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah2)"/><path d="M330 108 L330 184 L388 184" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah2)"/><text x="396" y="14" text-anchor="start" class="s">.view(V, B, -1): right</text><rect x="396" y="28" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="417.0" y="52" text-anchor="middle" class="s">A1</text><rect x="442" y="28" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="463.0" y="52" text-anchor="middle" class="s">B1</text><rect x="488" y="28" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="509.0" y="52" text-anchor="middle" class="s">C1</text><rect x="396" y="72" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="417.0" y="96" text-anchor="middle" class="s">A2</text><rect x="442" y="72" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="463.0" y="96" text-anchor="middle" class="s">B2</text><rect x="488" y="72" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="509.0" y="96" text-anchor="middle" class="s">C2</text><rect x="392" y="24" width="50" height="90" rx="6" fill="none" stroke="var(--ink)" stroke-width="2"/><text x="560" y="58" text-anchor="start">A column is one photo.</text><text x="560" y="78" text-anchor="start">center is the mean of A1 and A2.</text><text x="396" y="146" text-anchor="start" class="s">.view(B, V, -1): wrong, no error</text><rect x="396" y="158" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="417.0" y="182" text-anchor="middle" class="s">A1</text><rect x="442" y="158" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="463.0" y="182" text-anchor="middle" class="s">B1</text><rect x="396" y="202" width="42" height="38" rx="4" fill="var(--a)" fill-opacity=".22" stroke="var(--a)" stroke-width="1.5"/><text x="417.0" y="226" text-anchor="middle" class="s">C1</text><rect x="442" y="202" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="463.0" y="226" text-anchor="middle" class="s">A2</text><rect x="396" y="246" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="417.0" y="270" text-anchor="middle" class="s">B2</text><rect x="442" y="246" width="42" height="38" rx="4" fill="var(--b)" fill-opacity=".22" stroke="var(--b)" stroke-width="1.5"/><text x="463.0" y="270" text-anchor="middle" class="s">C2</text><text x="560" y="206" text-anchor="start">The mean now mixes</text><text x="560" y="226" text-anchor="start">photos A, C and B.</text><rect x="392" y="154" width="50" height="134" rx="6" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4"/></svg></div></div><figcaption>Three photos A, B and C in two views (blue is view 1, orange is view 2). The frame marks what line 145 averages into the first <code>center</code>.</figcaption></figure><div class="col">
+<p class="try">Try it</p><pre>&gt;&gt;&gt; x = torch.arange(6)          # 2 views of 3 photos, concatenated
+&gt;&gt;&gt; x.view(2, 3)                 # (V, B): right
+<b>tensor([[0, 1, 2],
+        [3, 4, 5]])</b>
+&gt;&gt;&gt; x.view(3, 2)                 # (B, V): wrong, but no error
+<b>tensor([[0, 1],
+        [2, 3],
+        [4, 5]])</b></pre>
+<p>Here 0, 1, 2 are three photos in view 1 and 3, 4, 5 the same photos in view 2. In the first version each column is one photo. In the second, photo 0 is paired with photo 1. No error, a falling loss, and a model that learns the wrong thing.</p>
+<p><b>Why <code>.float()</code>?</b> <code>bfloat16</code> keeps only about two to three significant digits. The next step averages 256 numbers and squares small differences, where that is not enough:</p>
+<p class="try">Try it</p><pre>&gt;&gt;&gt; torch.tensor(1 + 1/256).bfloat16().item()   # the 1/256 is lost
+<b>1.0</b></pre>
+
+<h2 id="inv">8. The invariance term</h2>
+<pre class="src"><span>145</span>        center = z[:GLOBAL_VIEWS].mean(0)
+<span>146</span>        invariance = (z - center).square().mean()</pre>
+<p>Two lines. <code>center</code> averages over the view dimension and has shape (256, 64). In <code>z - center</code> PyTorch stretches it over both views automatically. Then square, and average over everything:</p>
+$$\mathcal L_{\text{inv}}=\frac1{VBD}\sum_{v,i,d}\bigl(z_{vid}-\bar z_{id}\bigr)^2$$
+<p><b>What does it do to the numbers?</b> With two views, the gradient is</p>
+$$\frac{\partial\mathcal L_{\text{inv}}}{\partial z_{1,i}}=\frac{z_{1,i}-z_{2,i}}{2BD}$$
+<p>so each step moves the two embeddings of a photo straight towards each other, faster the further apart they are.</p>
+<p><b>Should <code>center</code> be detached?</b> In many methods the target must not receive a gradient. Here it does, and with global views only it makes no difference at all. The gradient through <code>center</code> is proportional to the sum of <code>z - center</code> over the views, and deviations from a mean always add up to zero.</p>
+<p class="try">Try it</p><pre>&gt;&gt;&gt; def grad(detach):
+...     torch.manual_seed(0)
+...     z = torch.randn(2, 256, 64, requires_grad=True)
+...     center = z.mean(0).detach() if detach else z.mean(0)
+...     (z - center).square().mean().backward()
+...     return z.grad
+...
+&gt;&gt;&gt; torch.allclose(grad(True), grad(False))
+<b>True</b></pre>
+<p>With local views it does matter. <code>center</code> is the mean of the <i>global</i> views only, the deviations no longer cancel, and the global embeddings are also pulled towards the local ones.</p>
+<p><b>How large is it?</b> Two unrelated embeddings with unit spread give about 0.5. A value of 0 means that both views are identical, which is also what a collapsed model achieves. So this number alone says nothing about quality.</p>
+
+<h2 id="sigreg">9. SIGReg</h2>
+<p>This is the heart of the method: six lines that measure how far a cloud of points is from a round Gaussian.</p>
+<pre class="src"><span>98</span>def sigreg(z, t_max=3.0, knots=17):
+<span>99</span>    """
+<span>100</span>    Distance of the embeddings z (V, B, D) from an isotropic Gaussian, per view.
+<span>101</span>
+<span>102</span>    Each random 1D projection is compared with N(0, 1) through its characteristic
+<span>103</span>    function (Epps-Pulley test), integrated over t in [-t_max, t_max].
+<span>104</span>    """
+<span>105</span>    directions = F.normalize(torch.randn(z.size(-1), NUM_SLICES, device=z.device), dim=0)
+<span>106</span>    t = torch.linspace(0, t_max, knots, device=z.device)
+<span>107</span>    gauss = torch.exp(-0.5 * t**2)
+<span>108</span>    phase = (z @ directions).unsqueeze(-1) * t  <em># (V, B, slices, knots)</em>
+<span>109</span>    gap = (phase.cos().mean(1) - gauss) ** 2 + phase.sin().mean(1) ** 2
+<span>110</span>    return 2 * z.size(1) * torch.trapezoid(gap * gauss, t, dim=-1).mean()</pre></div><figure><div class="panel"><div class="scroll"><svg class="dia" viewBox="0 0 840 154" role="img" aria-label="SIGReg step by step: project, multiply by frequencies, average cosine and sine over the photos, compare with the Gaussian, sum over frequencies, average."><defs><marker id="ah3" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--ink)"/></marker></defs><rect x="2" y="34" width="84" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="44.0" y="62.5" text-anchor="middle" class="s">z</text><text x="44.0" y="79.5" text-anchor="middle">V B D</text><text x="44.0" y="96.5" text-anchor="middle">2 × 256 × 64</text><text x="44.0" y="24" text-anchor="middle">line 143</text><path d="M86 75 L102 75" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah3)"/><rect x="103" y="34" width="108" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="157.0" y="62.5" text-anchor="middle" class="s">@ directions</text><text x="157.0" y="79.5" text-anchor="middle">V B M</text><text x="157.0" y="96.5" text-anchor="middle">2 × 256 × 256</text><text x="157.0" y="24" text-anchor="middle">line 108</text><path d="M211 75 L227 75" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah3)"/><rect x="228" y="34" width="136" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="296.0" y="62.5" text-anchor="middle" class="s">· t</text><text x="296.0" y="79.5" text-anchor="middle">V B M K</text><text x="296.0" y="96.5" text-anchor="middle">2 × 256 × 256 × 17</text><text x="296.0" y="24" text-anchor="middle">line 108</text><path d="M364 75 L380 75" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah3)"/><rect x="381" y="34" width="112" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="437.0" y="62.5" text-anchor="middle" class="s">mean cos, sin</text><text x="437.0" y="79.5" text-anchor="middle">V M K</text><text x="437.0" y="96.5" text-anchor="middle">2 × 256 × 17</text><text x="437.0" y="24" text-anchor="middle">line 109</text><path d="M493 75 L509 75" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah3)"/><rect x="510" y="34" width="108" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="564.0" y="62.5" text-anchor="middle" class="s">gap to gauss</text><text x="564.0" y="79.5" text-anchor="middle">V M K</text><text x="564.0" y="96.5" text-anchor="middle">2 × 256 × 17</text><text x="564.0" y="24" text-anchor="middle">line 109</text><path d="M618 75 L634 75" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah3)"/><rect x="635" y="34" width="96" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="683.0" y="62.5" text-anchor="middle" class="s">sum over t</text><text x="683.0" y="79.5" text-anchor="middle">V M</text><text x="683.0" y="96.5" text-anchor="middle">2 × 256</text><text x="683.0" y="24" text-anchor="middle">line 110</text><path d="M731 75 L747 75" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah3)"/><rect x="748" y="34" width="88" height="82" rx="5" fill="var(--face)" stroke="var(--c)" stroke-width="1.5"/><text x="792.0" y="71.0" text-anchor="middle" class="s">mean</text><text x="792.0" y="88.0" text-anchor="middle">one number</text><text x="792.0" y="24" text-anchor="middle">line 110</text><text x="2" y="146" text-anchor="start">V = 2 views, B = 256 photos, D = 64 dimensions, M = 256 directions, K = 17 frequencies</text></svg></div></div><figcaption>Watch which axis disappears. D goes first (projection), then B (the average over photos), then K (the sum over frequencies), and finally V and M.</figcaption></figure><div class="col"></div>
+<div class="scroll"><table><tr><th>Line</th><th>Result</th><th>Shape</th><th>Meaning</th></tr>
+<tr><td>105</td><td><code>directions</code></td><td>(64, 256)</td><td>256 random unit vectors, one per <i>column</i>, hence <code>dim=0</code></td></tr>
+<tr><td>106</td><td><code>t</code></td><td>(17)</td><td>Frequencies 0, 0.1875, … 3</td></tr>
+<tr><td>107</td><td><code>gauss</code></td><td>(17)</td><td>What a perfect Gaussian would give at each frequency</td></tr>
+<tr><td>108</td><td><code>z @ directions</code></td><td>(2, 256, 256)</td><td>Each embedding seen along each direction: one number</td></tr>
+<tr><td>108</td><td><code>phase</code></td><td>(2, 256, 256, 17)</td><td>That number times each frequency</td></tr>
+<tr><td>109</td><td><code>phase.cos().mean(1)</code></td><td>(2, 256, 17)</td><td>Averaged over the photos</td></tr>
+<tr><td>109</td><td><code>gap</code></td><td>(2, 256, 17)</td><td>Squared distance from the Gaussian</td></tr>
+<tr><td>110</td><td><code>trapezoid(…)</code></td><td>(2, 256)</td><td>Added up over the frequencies</td></tr>
+<tr><td>110</td><td>result</td><td>()</td><td>Averaged over views and directions</td></tr></table></div>
+<div class="col">
+<p style="margin-top:22px"><b>Lines 105 and 108: look from the side.</b> Comparing 256 points in 64 dimensions with a Gaussian directly is hopeless. Projected onto a line, they become 256 plain numbers. If they look like a standard bell curve from every direction, the cloud is a standard Gaussian. Normalizing a random Gaussian vector gives a direction without any preference. New directions are drawn at every step, so the model cannot get used to them.</p>
+<p><b>Lines 107 to 109: compare without a histogram.</b> A histogram has no useful gradient, because a point either is in a bin or is not. The code uses the <i>characteristic function</i> instead: for a frequency \(t\), average \(\cos(tx)\) and \(\sin(tx)\) over all points. For a standard Gaussian the results are known: \(e^{-t^2/2}\) for the cosine and 0 for the sine. The cosine part reacts to the spread, the sine part to a cloud that is off-centre or lopsided. Both are smooth, so every point gets a gradient.</p>
+<p><b>Line 110: add it up.</b></p>
+$$T=B\int_{-3}^{3}\Bigl[\bigl(C(t)-e^{-t^2/2}\bigr)^2+S(t)^2\Bigr]\,e^{-t^2/2}\,dt$$
+<ul><li>\(C\) and \(S\) are the averages of cosine and sine.</li><li><code>gauss</code> appears twice with two different jobs: as the target, and as a weight that makes high frequencies count less, where a small batch gives mostly noise.</li><li><code>2 *</code> because the function is the same for \(t\) and \(-t\), so only half is computed.</li><li><code>z.size(1)</code>, the batch size \(B\), makes the result comparable between batch sizes: real Gaussian data scores about 1.05 with 128 or 1,024 points.</li></ul>
+<p>Here is the whole calculation for one direction and three points. Move them:</p></div>
+<figure><div class="panel"><div class="ctl"><label class="grow"><span>Point 1</span><output id="p0o"></output><input type="range" id="p0" min="-3" max="3" step="0.1" value="-1"></label><label class="grow"><span>Point 2</span><output id="p1o"></output><input type="range" id="p1" min="-3" max="3" step="0.1" value="0"></label><label class="grow"><span>Point 3</span><output id="p2o"></output><input type="range" id="p2" min="-3" max="3" step="0.1" value="1"></label></div>
+<div class="scroll"><table id="sT"></table></div><div class="out" id="sO"></div></div>
+<figcaption>Every fourth of the 17 frequencies; the result uses all of them. Put all points on 0 to see collapse, or shift them all to one side to see the sine part react.</figcaption></figure>
+<div class="col"><p><b>What does it notice?</b> Different clouds of 2 × 256 points, each averaged over 20 draws:</p>
+<p class="try">Try it</p><pre>&gt;&gt;&gt; def score(make):
+...     torch.manual_seed(0)
+...     return round(sum(t.sigreg(make()).item() for _ in range(20)) / 20, 2)
+...
+&gt;&gt;&gt; n = lambda: torch.randn(2, 256, 64)
+&gt;&gt;&gt; score(n)                                    # Gaussian
+<b>1.07</b>
+&gt;&gt;&gt; score(lambda: 0 * n())                      # collapsed to a point
+<b>102.92</b>
+&gt;&gt;&gt; score(lambda: n() / 2)                      # half the spread
+<b>39.17</b>
+&gt;&gt;&gt; score(lambda: n() + torch.eye(64)[0])       # shifted by 1 along one axis
+<b>2.97</b>
+&gt;&gt;&gt; score(lambda: torch.cat([n()[..., :8] * 8**0.5, 0 * n()[..., 8:]], -1))   # only 8 of 64 dimensions used
+<b>7.79</b>
+&gt;&gt;&gt; score(lambda: (torch.rand(2, 256, 64) - 0.5) * 12**0.5)   # uniform, spread 1
+<b>1.09</b>
+&gt;&gt;&gt; score(lambda: n().sign())                   # only +1 and -1
+<b>1.07</b></pre>
+<p>The last two are the surprise. Coordinates that are only ever +1 or −1 are nothing like a Gaussian, yet they score almost the same. A projection mixes 64 coordinates, and a sum of many independent numbers looks Gaussian whatever they were. So with 64 dimensions and 256 points, SIGReg mainly enforces three things: <b>centred at zero, spread 1 in every direction, and no direction left unused</b>. That is exactly what prevents collapse. The finer shape hardly matters to it.</p>
+<p>It is computed per view (<code>mean(1)</code>), so each view on its own has to fill the space.</p>
+<details class="math"><summary>Maths: the push on each point</summary><div><p>With \(x_i=a^\top z_i\) for direction \(a\):</p>$$\frac{\partial T}{\partial x_i}=4\int_0^3 t\,e^{-t^2/2}\Bigl[S(t)\cos(tx_i)-\bigl(C(t)-e^{-t^2/2}\bigr)\sin(tx_i)\Bigr]dt$$<p>Autograd does this for you. It explains two properties. The gradient is bounded, however far out a point lies. And in a <i>perfectly</i> collapsed cloud at 0 it vanishes, since \(S=0\) and \(\sin 0=0\). Collapse is a point where the push is zero but unstable: the slightest spread is amplified.</p></div></details>
+
+<h2 id="balance">10. Balancing the two</h2>
+<pre class="src"><span>147</span>        loss = (1 - LAMBDA) * invariance + LAMBDA * sigreg(z)</pre>
+<p>The terms want opposite things. Invariance is happiest when everything is the same point. SIGReg wants the points spread out. What satisfies both is a cloud in which each <i>photo</i> has its own place and its views sit close together.</p></div><figure><div class="panel"><div class="scroll"><svg class="dia" viewBox="0 0 860 190" role="img" aria-label="Schematic: invariance moves the two views of a photo towards each other, SIGReg spreads all points out, and together each photo gets its own place."><defs><marker id="ah4" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--ink)"/></marker></defs><text x="140" y="20" text-anchor="middle" class="s">invariance pulls views together</text><circle cx="140" cy="112" r="68" fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="4 5"/><text x="430" y="20" text-anchor="middle" class="s">SIGReg spreads the cloud</text><circle cx="430" cy="112" r="68" fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="4 5"/><text x="720" y="20" text-anchor="middle" class="s">both: a place for each photo</text><circle cx="720" cy="112" r="68" fill="none" stroke="var(--soft)" stroke-width="1.5" stroke-dasharray="4 5"/><path d="M84.3 81.0 L97.5 87.6" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><path d="M115.9 96.8 L102.7 90.2" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="78.1" cy="77.9" r="4.5" fill="var(--a)"/><circle cx="122.1" cy="99.9" r="4.5" fill="var(--b)"/><path d="M132.6 55.8 L145.8 62.4" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><path d="M164.2 71.6 L151.0 65.0" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="126.4" cy="52.7" r="4.5" fill="var(--a)"/><circle cx="170.4" cy="74.7" r="4.5" fill="var(--b)"/><path d="M166.2 95.7 L179.4 102.3" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><path d="M197.8 111.5 L184.6 104.9" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="160.0" cy="92.6" r="4.5" fill="var(--a)"/><circle cx="204.0" cy="114.6" r="4.5" fill="var(--b)"/><path d="M145.2 141.9 L158.4 148.5" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><path d="M176.8 157.7 L163.6 151.1" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="139.0" cy="138.8" r="4.5" fill="var(--a)"/><circle cx="183.0" cy="160.8" r="4.5" fill="var(--b)"/><path d="M96.9 139.8 L110.1 146.4" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><path d="M128.5 155.6 L115.3 149.0" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="90.7" cy="136.7" r="4.5" fill="var(--a)"/><circle cx="134.7" cy="158.7" r="4.5" fill="var(--b)"/><circle cx="410.0" cy="100.8" r="4.5" fill="var(--a)"/><circle cx="418.0" cy="104.8" r="4.5" fill="var(--b)"/><path d="M405.4 97.7 L386.3 86.7" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="429.4" cy="90.7" r="4.5" fill="var(--a)"/><circle cx="437.4" cy="94.7" r="4.5" fill="var(--b)"/><path d="M435.1 82.8 L438.8 61.2" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="442.8" cy="106.6" r="4.5" fill="var(--a)"/><circle cx="450.8" cy="110.6" r="4.5" fill="var(--b)"/><path d="M456.6 106.7 L478.2 102.4" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="434.4" cy="125.1" r="4.5" fill="var(--a)"/><circle cx="442.4" cy="129.1" r="4.5" fill="var(--b)"/><path d="M443.3 135.9 L453.9 155.1" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="415.1" cy="124.3" r="4.5" fill="var(--a)"/><circle cx="423.1" cy="128.3" r="4.5" fill="var(--b)"/><path d="M413.0 134.2 L399.6 151.7" fill="none" stroke="var(--ink)" stroke-width="1.5" marker-end="url(#ah4)"/><circle cx="669.4" cy="83.1" r="4.5" fill="var(--a)"/><circle cx="679.4" cy="88.1" r="4.5" fill="var(--b)"/><circle cx="724.6" cy="54.3" r="4.5" fill="var(--a)"/><circle cx="734.6" cy="59.3" r="4.5" fill="var(--b)"/><circle cx="763.0" cy="99.9" r="4.5" fill="var(--a)"/><circle cx="773.0" cy="104.9" r="4.5" fill="var(--b)"/><circle cx="739.0" cy="152.7" r="4.5" fill="var(--a)"/><circle cx="749.0" cy="157.7" r="4.5" fill="var(--b)"/><circle cx="683.8" cy="150.3" r="4.5" fill="var(--a)"/><circle cx="693.8" cy="155.3" r="4.5" fill="var(--b)"/></svg></div></div><figcaption>A sketch, not data. Blue and orange are two views of the same photo; the dashed ring stands for the target Gaussian. With invariance alone, all pairs could also end up in one point.</figcaption></figure><div class="col">
+<p><code>LAMBDA = 0.02</code> looks tiny, but the terms have different scales. With a batch of 256, total collapse costs \(0.02\times103\approx2.1\), while perfect invariance can save at most about 0.5. Collapse never pays.</p>
+<p>Because of the factor \(B\) in line 110, the penalty for real deviations grows with the batch size: 51 for collapse with 128 photos, 103 with 256. <b>Changing <code>BATCH_SIZE</code> therefore also changes the balance</b>, even with the same <code>LAMBDA</code>. Keep this in mind when you compare batch sizes.</p>
+<p>This is the loss of a real run on an A10:</p></div>
+<figure><div class="panel"><h3>Training loss</h3><svg id="lc" height="340" role="img" aria-label="Training loss over 300 seconds, falling from 0.42 to about 0.06"></svg><h3 style="margin-top:18px">Learning rate</h3><svg id="lr" height="150" role="img" aria-label="Learning rate over 300 seconds: a short rise to 0.002, then a cosine fall to zero"></svg><details><summary>Show the numbers</summary><div class="scroll"><table id="lcT"></table></div></details></div>
+<figcaption>Seed 0 of the ten baseline runs, 23 December 2026: 11,794 steps, 79.1% validation accuracy. The loss is that of single steps, about one every 1.3 seconds. The dashed line is the part of the loss that truly Gaussian embeddings would still cost, 0.02 × 1.05. If SIGReg is near that value at the end, the invariance term is about 0.037, compared with 0.5 for unrelated views. The two terms were not logged separately.</figcaption></figure>
+<div class="col">
+<h2 id="opt">11. Optimizer and schedule</h2>
+<pre class="src"><span>119</span>def train(task):
+<span>120</span>    device = task.device
+<span>121</span>    encoder = Encoder().to(device, memory_format=torch.channels_last)
+<span>122</span>    projector = make_projector(encoder.dim).to(device)
+<span>123</span>    params = [*encoder.parameters(), *projector.parameters()]
+<span>124</span>    opt = torch.optim.AdamW(
+<span>125</span>        [
+<span>126</span>            {"params": [p for p in params if p.ndim &gt; 1], "weight_decay": WEIGHT_DECAY},
+<span>127</span>            {"params": [p for p in params if p.ndim &lt;= 1], "weight_decay": 0.0},
+<span>128</span>        ],
+<span>129</span>        lr=LR,
+<span>130</span>        fused=device.type == "cuda",
+<span>131</span>    )</pre>
+<ul class="ln"><li><b>123</b> Encoder and projector are trained together, as one list.</li>
+<li><b>124–128</b> Two groups. Weight decay slowly shrinks weights, which makes sense for the matrices and filters (<code>ndim &gt; 1</code>: 1,648,320 numbers). Biases and the scales and offsets of batch norm are vectors (4,800 numbers). Shrinking those would work against their purpose, so they get none.</li>
+<li><b>130</b> <code>fused</code> updates all weights in one GPU operation instead of many small ones. Only speed.</li></ul>
+<pre class="src"><span>113</span>def lr_factor(progress):
+<span>114</span>    if progress &lt; WARMUP:
+<span>115</span>        return progress / WARMUP
+<span>116</span>    return 0.5 * (1 + math.cos(math.pi * (progress - WARMUP) / (1 - WARMUP)))</pre>
+<p>The learning rate rises in a straight line for the first 5% and then follows half a cosine down to zero. Early on the gradients are erratic, and a small start avoids damage. At the end small steps let the weights settle.</p>
+<p>The unusual part is the input. <code>progress</code> is the share of <i>time</i> used, not of steps. The number of steps is not known in advance, because it depends on the GPU. If you make a step faster, the schedule simply spreads over more steps.</p>
+
+<h2 id="loop">12. The loop and the GPU</h2>
+<pre class="src"><span>133</span>    while not task.done():
+<span>134</span>        for group in opt.param_groups:
+<span>135</span>            group["lr"] = LR * lr_factor(task.progress())
+<span>136</span>
+<span>137</span>        views = task.views(BATCH_SIZE, GLOBAL_VIEWS, LOCAL_VIEWS)
+<span>138</span>        with torch.autocast(device.type, dtype=torch.bfloat16):
+<span>139</span>            h = encoder(torch.cat(views[:GLOBAL_VIEWS]))
+<span>140</span>            if LOCAL_VIEWS:
+<span>141</span>                h = torch.cat([h, encoder(torch.cat(views[GLOBAL_VIEWS:]))])
+<span>142</span>            z = projector(h)
+<span>143</span>        z = z.float().view(len(views), BATCH_SIZE, -1)
+<span>144</span>
+<span>145</span>        center = z[:GLOBAL_VIEWS].mean(0)
+<span>146</span>        invariance = (z - center).square().mean()
+<span>147</span>        loss = (1 - LAMBDA) * invariance + LAMBDA * sigreg(z)
+<span>148</span>
+<span>149</span>        opt.zero_grad(set_to_none=True)
+<span>150</span>        loss.backward()
+<span>151</span>        opt.step()
+<span>152</span>        task.report(encoder, loss)
+<span>153</span>
+<span>154</span>    return encoder</pre>
+<ul class="ln"><li><b>133</b> Time decides when it ends. A run that overshoots the budget by more than about 5% is invalid.</li>
+<li><b>134–135</b> PyTorch optimizers read the rate from their groups, so it is written there before every step.</li>
+<li><b>149</b> Gradients add up in PyTorch unless they are cleared. <code>set_to_none</code> drops them instead of filling them with zeros.</li>
+<li><b>150</b> Walks back through everything from line 137 on: loss, projector, encoder. Both views share the weights, so their gradients are summed.</li>
+<li><b>152</b> Hands over the loss as a tensor, without reading its value.</li></ul>
+<p><b>Why no <code>print(loss)</code> or <code>loss.item()</code>?</b> The CPU only <i>queues</i> work for the GPU and moves on. Reading a number forces it to wait until everything queued is done, and the GPU then idles until new work arrives. <code>task.report</code> collects the tensors and reads them together, every 50 steps or 5 seconds. For the same reason the loop has no <code>if</code> on tensor values.</p>
+
+<h2 id="after">13. After training</h2>
+<p>Only <code>encoder</code> is returned. The projector is garbage-collected, having done its job. The harness then</p>
+<ol><li>switches the encoder to <code>eval()</code>, so that batch norm uses the running averages it collected in training. The features of a photo then no longer depend on its neighbours in the batch,</li><li>computes features for the 40,000 training photos and 10,000 validation photos, without augmentation,</li><li>fits a linear classifier on the training features, with labels, and reports its accuracy on the validation photos.</li></ol>
+<p>That is <code>val_acc</code>. The encoder’s weights never see a label.</p>
+
+<h2 id="rebuild">14. Write it yourself</h2>
+<p>Reading creates the feeling of understanding, writing tests it. Open an empty file and go in this order. After each part, check yourself against the numbers before you go on:</p></div>
+<div class="scroll"><table><tr><th>Write</th><th>It is right if</th></tr>
+<tr><td><code>Block</code></td><td><code>Block(64, 128, 2)</code> turns (4, 64, 32, 32) into (4, 128, 16, 16) and has 230,144 parameters</td></tr>
+<tr><td><code>Encoder</code></td><td>(4, 3, 32, 32) becomes (4, 256), with 1,225,024 parameters</td></tr>
+<tr><td><code>make_projector</code></td><td>(4, 256) becomes (4, 64), with 428,096 parameters</td></tr>
+<tr><td><code>sigreg</code></td><td><code>torch.randn(2, 256, 64)</code> scores about 1.05, <code>torch.zeros(2, 256, 64)</code> scores 102.9</td></tr>
+<tr><td>Invariance</td><td><code>torch.randn(2, 256, 64)</code> gives about 0.5, two identical views give 0</td></tr>
+<tr><td><code>lr_factor</code></td><td>0 → 0, 0.025 → 0.5, 0.05 → 1, 1 → 0</td></tr>
+<tr><td><code>train</code></td><td>It passes <code>uv run jepa-run --train your_file.py --budget 60</code>. On a CPU add <code>--set WIDTH=32 --set STEM_STRIDE=2 --set BATCH_SIZE=128</code></td></tr></table></div>
+<div class="col"><p style="margin-top:22px"><b>Then answer these without looking.</b></p>
+<details class="q"><summary>The loss falls quickly to almost zero. Good news?</summary><p>No. Real Gaussian embeddings already cost about 0.02 through SIGReg. A loss near zero means that this term is missing or too weak and the model has collapsed.</p></details>
+<details class="q"><summary>What breaks if you apply the loss to h instead of z?</summary><p>The code runs, but the features are never negative, so they cannot be centred at zero, and SIGReg can never be satisfied. All the pressure to discard information also lands directly on the features that are scored.</p></details>
+<details class="q"><summary>Why is directions normalized with dim=0?</summary><p>Its shape is (64, 256) and each column is one direction. With <code>dim=1</code> the columns would not have length 1, the projections would have the wrong spread, and even perfect data would fail the test.</p></details>
+<details class="q"><summary>You double the batch size and the score changes. Name three reasons.</summary><p>Fewer steps in the same time, a different balance between the two terms because of the factor B, and less noise in the statistics of batch norm and SIGReg.</p></details>
+<details class="q"><summary>Where could a label leak in?</summary><p>Nowhere in this file: <code>task</code> only gives out images. Labels are first used by the probe, after training.</p></details>
+<p style="margin-top:26px"><b>Finally, break it on purpose.</b> Predict the result first. These run on a CPU with the smaller <code>train.py</code>, one minute each, after downloading the data once with <code>uv run jepa-prepare</code>. Run them from the project folder:</p>
+<pre>uv run jepa-run --budget 60                         # for comparison
+uv run jepa-run --budget 60 --set LAMBDA=0          # no SIGReg: what happens to the loss, and to val_acc?
+uv run jepa-run --budget 60 --set LAMBDA=1          # no invariance: spread out, but does it mean anything?
+uv run jepa-run --budget 60 --set NUM_SLICES=4      # hardly any directions
+uv run jepa-run --budget 60 --set LOCAL_VIEWS=4     # more views per photo, fewer steps</pre>
+<p>A single one-minute run is noisy, so look for large effects only.</p></div>
+<footer class="col"><p>Method: Balestriero and LeCun, <a href="https://arxiv.org/abs/2511.08544">LeJEPA</a>, 2025. Code: <a href="https://github.com/o1iv3r/auto-research-jepa">auto-research-jepa</a>. Background: <a href="index.html">JEPA and autoresearch, explained</a>.</p></footer>
+</main></div>
+<div id="tip" role="status"></div>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.querySelector('main'),{throwOnError:false,delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]})"></script>
+<script>
+const LOG=[[1.7,0.4155],[2.9,0.2667],[4.2,0.254],[5.4,0.2104],[6.7,0.2238],[7.9,0.2119],[9.2,0.193],[10.4,0.1921],[11.7,0.1924],[12.9,0.1858],[14.2,0.1798],[15.4,0.1827],[16.7,0.1827],[17.9,0.1729],[19.2,0.1627],[20.4,0.1581],[21.7,0.153],[22.9,0.1525],[24.2,0.1398],[25.4,0.1449],[26.7,0.1394],[28.0,0.1471],[29.2,0.1254],[30.5,0.1291],[31.7,0.1255],[33.0,0.1234],[34.2,0.1258],[35.5,0.1316],[36.7,0.1265],[38.0,0.1217],[39.3,0.1231],[40.5,0.1126],[41.8,0.1142],[43.0,0.1189],[44.3,0.1194],[45.5,0.1119],[46.8,0.1174],[48.0,0.1078],[49.3,0.1147],[50.6,0.1116],[51.8,0.1052],[53.1,0.113],[54.3,0.1166],[55.6,0.1064],[56.9,0.1061],[58.1,0.0963],[59.4,0.1047],[60.7,0.0977],[61.9,0.0983],[63.2,0.1041],[64.4,0.103],[65.7,0.1029],[67.0,0.0999],[68.2,0.1006],[69.5,0.1029],[70.8,0.1031],[72.0,0.0992],[73.3,0.1082],[74.6,0.1044],[75.8,0.098],[77.1,0.1003],[78.3,0.0927],[79.6,0.092],[80.9,0.0936],[82.1,0.0921],[83.4,0.0922],[84.7,0.0943],[85.9,0.0946],[87.2,0.09],[88.5,0.0892],[89.7,0.086],[91.0,0.0899],[92.3,0.0821],[93.5,0.0897],[94.8,0.0878],[96.1,0.087],[97.3,0.0853],[98.6,0.088],[99.9,0.0867],[101.1,0.0892],[102.4,0.0814],[103.7,0.0889],[104.9,0.0866],[106.2,0.0856],[107.5,0.0854],[108.7,0.0825],[110.0,0.0823],[111.3,0.0831],[112.5,0.0833],[113.8,0.0851],[115.1,0.0858],[116.3,0.0859],[117.6,0.0808],[118.9,0.0782],[120.1,0.0828],[121.4,0.0798],[122.7,0.0773],[123.9,0.0856],[125.2,0.0831],[126.5,0.0831],[127.8,0.0786],[129.0,0.079],[130.3,0.0864],[131.6,0.0785],[132.8,0.0806],[134.1,0.0738],[135.4,0.0771],[136.6,0.0774],[137.9,0.0802],[139.2,0.0798],[140.5,0.0779],[141.7,0.0751],[143.0,0.0713],[144.3,0.0742],[145.5,0.0767],[146.8,0.0774],[148.1,0.0815],[149.4,0.0736],[150.6,0.0735],[151.9,0.074],[153.2,0.0739],[154.5,0.0694],[155.7,0.0682],[157.0,0.0764],[158.3,0.0804],[159.6,0.0693],[160.8,0.075],[162.1,0.07],[163.4,0.0744],[164.7,0.0706],[165.9,0.0695],[167.2,0.0721],[168.5,0.0719],[169.8,0.0718],[171.0,0.0718],[172.3,0.0658],[173.6,0.0715],[174.9,0.0735],[176.1,0.0657],[177.4,0.0744],[178.7,0.0698],[180.0,0.0695],[181.2,0.0687],[182.5,0.0642],[183.8,0.0646],[185.1,0.0652],[186.3,0.0635],[187.6,0.0657],[188.9,0.0673],[190.2,0.0645],[191.5,0.0676],[192.7,0.0653],[194.0,0.0693],[195.3,0.0634],[196.6,0.0624],[197.8,0.0655],[199.1,0.0665],[200.4,0.073],[201.7,0.0628],[202.9,0.0628],[204.2,0.0588],[205.5,0.0684],[206.8,0.0628],[208.1,0.067],[209.3,0.0627],[210.6,0.0658],[211.9,0.0626],[213.2,0.0652],[214.5,0.0628],[215.7,0.058],[217.0,0.0688],[218.3,0.0647],[219.6,0.0605],[220.8,0.0619],[222.1,0.0579],[223.4,0.0616],[224.7,0.0584],[226.0,0.0552],[227.2,0.0611],[228.5,0.0612],[229.8,0.0611],[231.1,0.0571],[232.3,0.063],[233.6,0.0602],[234.9,0.0536],[236.2,0.0617],[237.5,0.0611],[238.7,0.0639],[240.0,0.0618],[241.3,0.0599],[242.6,0.0568],[243.9,0.0636],[245.1,0.0586],[246.4,0.0559],[247.7,0.0586],[249.0,0.0551],[250.3,0.058],[251.5,0.0578],[252.8,0.0572],[254.1,0.0555],[255.4,0.0581],[256.7,0.0601],[257.9,0.0591],[259.2,0.0603],[260.5,0.0558],[261.8,0.0537],[263.1,0.0528],[264.3,0.0615],[265.6,0.058],[266.9,0.0543],[268.2,0.0544],[269.5,0.0563],[270.7,0.055],[272.0,0.0615],[273.3,0.0518],[274.6,0.0594],[275.9,0.0598],[277.2,0.0621],[278.4,0.0648],[279.7,0.0652],[281.0,0.0529],[282.3,0.062],[283.6,0.0602],[284.8,0.0574],[286.1,0.0564],[287.4,0.057],[288.7,0.0594],[290.0,0.0569],[291.2,0.0611],[292.5,0.0514],[293.8,0.0625],[295.1,0.0591],[296.4,0.0547],[297.6,0.0591],[298.9,0.0557],[300.3,0.0622]];
+const $=i=>document.getElementById(i),clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),fmt=n=>n.toLocaleString('en-US');
+const out=(el,rows)=>el.innerHTML=rows.map(r=>`<div><b>${r[1]}</b>${r[0]}</div>`).join('');
+/* Section 5: the layers of Encoder and make_projector for a configuration. */
+function layers(W,S,N){let s=32/S,c=W,L=[['stem','stem',W,s,3*W*9+2*W,3*W*9*s*s]];
+  for(let g=0;g<3;g++)for(let i=0;i<N;i++){const o=W*2**g,st=g>0&&i===0?2:1,skip=st!==1||c!==o;s/=st;
+    const conv=c*o*9+o*o*9+(skip?c*o:0);L.push([`stage ${g+1}`+(N>1?`, block ${i+1}`:''),`Block(${c}, ${o}, ${st})`,o,s,conv+4*o+(skip?2*o:0),conv*s*s]);c=o}
+  return{L,dim:c,enc:L.reduce((a,l)=>a+l[4],0),macs:L.reduce((a,l)=>a+l[5],0),proj:c*512+1024+512*512+1024+512*64+64}}
+function drawCfg(){const[W,S,N,B,V]=['cW','cS','cB','cN','cV'].map(i=>+$(i).value),r=layers(W,S,N),n=B*V;
+  $('cT').innerHTML='<tr><th>Layer</th><th>Code</th><th>Output</th><th>Parameters</th><th>Multiplications</th></tr>'+r.L.map(l=>`<tr><td>${l[0]}</td><td><code>${l[1]}</code></td><td>(${n}, ${l[2]}, ${l[3]}, ${l[3]})</td><td>${fmt(l[4])}</td><td>${(l[5]/1e6).toFixed(1)} M</td></tr>`).join('')+
+  `<tr><td>average</td><td><code>.mean((2, 3))</code></td><td>(${n}, ${r.dim})</td><td>0</td><td></td></tr><tr><td>projector</td><td><code>make_projector(${r.dim})</code></td><td>(${n}, 64)</td><td>${fmt(r.proj)}</td><td></td></tr>`;
+  out($('cO'),[['encoder parameters',fmt(r.enc)],['multiplications per image',(r.macs/1e6).toFixed(0)+' M'],['images per step',fmt(n)]])}
+for(const i of['cW','cS','cB','cN','cV'])$(i).onchange=drawCfg;drawCfg();
+/* Section 9: sigreg for one direction and three points. */
+const T=Array.from({length:17},(_,k)=>3*k/16);
+function stat3(x){const rows=T.map(t=>{const C=x.reduce((a,v)=>a+Math.cos(t*v),0)/x.length,S=x.reduce((a,v)=>a+Math.sin(t*v),0)/x.length,g=Math.exp(-t*t/2),gap=(C-g)**2+S**2;return[t,C,g,S,gap,gap*g]});
+  let I=0;for(let k=1;k<17;k++)I+=(rows[k][5]+rows[k-1][5])/2*(3/16);return{rows,T:2*x.length*I}}
+function drawS(){const x=[0,1,2].map(i=>+$('p'+i).value);x.forEach((v,i)=>$('p'+i+'o').textContent=v.toFixed(1));const r=stat3(x),f=v=>(Math.abs(v)<5e-4?0:v).toFixed(3);
+  $('sT').innerHTML='<tr><th>t</th><th>mean cos</th><th>gauss</th><th>mean sin</th><th>gap</th><th>gap × gauss</th></tr>'+[0,4,8,12,16].map(k=>`<tr>${r.rows[k].map((v,j)=>`<td>${j?f(v):v.toFixed(2)}</td>`).join('')}</tr>`).join('');
+  out($('sO'),[['result of line 110',r.T.toFixed(3)],['if all three were 0',stat3([0,0,0]).T.toFixed(3)]])}
+for(let i=0;i<3;i++)$('p'+i).oninput=drawS;drawS();
+/* Section 10: loss and learning rate of a recorded run. */
+const lrAt=p=>.002*(p<.05?p/.05:.5*(1+Math.cos(Math.PI*(p-.05)/.95)));
+const tip=$('tip'),hide=()=>{tip.style.display='none';document.querySelectorAll('.cur').forEach(c=>c.setAttribute('visibility','hidden'))};
+function chart(id,data,ymax,ys,fy,ref){const s=$(id),w=s.clientWidth,h=+s.getAttribute('height'),x0=58,x1=w-12,y0=h-30,X=t=>x0+t/300*(x1-x0),Y=v=>y0-v/ymax*(y0-10);
+  s.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  s.innerHTML=ys.map(v=>`<line x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${x0-8}" y="${Y(v)+5}" text-anchor="end">${fy(v)}</text>`).join('')+(w<480?[0,150,300]:[0,60,120,180,240,300]).map(v=>`<text x="${X(v)}" y="${h-8}" text-anchor="${v===300?'end':'middle'}">${v} s</text>`).join('')+
+   (ref?`<line x1="${x0}" x2="${x1}" y1="${Y(ref)}" y2="${Y(ref)}" stroke="var(--soft)" stroke-width="2" stroke-dasharray="5 4"/><text x="${x1}" y="${Y(ref)-6}" text-anchor="end">0.021: Gaussian data</text>`:'')+
+   `<path d="${data.map((d,i)=>(i?'L':'M')+X(d[0]).toFixed(1)+' '+Y(d[1]).toFixed(1)).join('')}" fill="none" stroke="var(--a)" stroke-width="2" stroke-linejoin="round"/><g class="cur" visibility="hidden"><line y1="10" y2="${y0}" stroke="var(--soft)"/><circle r="5" fill="var(--a)" stroke="var(--panel)" stroke-width="2"/></g>`;
+  s.onpointermove=e=>{const b=s.getBoundingClientRect(),t=(e.clientX-b.left-x0)/(x1-x0)*300,d=data.reduce((a,q)=>Math.abs(q[0]-t)<Math.abs(a[0]-t)?q:a),c=s.querySelector('.cur');c.setAttribute('visibility','visible');
+    const l=c.firstChild,o=c.lastChild;l.setAttribute('x1',X(d[0]));l.setAttribute('x2',X(d[0]));o.setAttribute('cx',X(d[0]));o.setAttribute('cy',Y(d[1]));
+    tip.textContent=`${d[0].toFixed(0)} s: ${d[1].toFixed(id==='lr'?5:3)}`;tip.style.display='block';tip.style.left=clamp(e.clientX+14,4,innerWidth-tip.offsetWidth-4)+'px';tip.style.top=(e.clientY-38)+'px'};s.onpointerleave=hide}
+const lrs=Array.from({length:301},(_,i)=>[i,lrAt(i/300)]);
+const drawRun=()=>{chart('lc',LOG,.45,[0,.1,.2,.3,.4],v=>v.toFixed(1),.021);chart('lr',lrs,.0022,[0,.001,.002],v=>v.toFixed(3))};
+new ResizeObserver(drawRun).observe($('lc'));
+$('lcT').innerHTML='<tr><th>Seconds</th><th>Loss</th><th>Learning rate</th></tr>'+[2,15,30,60,90,120,150,180,210,240,270,300].map(t=>{const d=LOG.reduce((a,q)=>Math.abs(q[0]-t)<Math.abs(a[0]-t)?q:a);return`<tr><td>${d[0].toFixed(0)}</td><td>${d[1].toFixed(3)}</td><td>${lrAt(Math.min(1,d[0]/300)).toFixed(5)}</td></tr>`}).join('');
+</script></body></html>

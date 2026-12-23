@@ -2,8 +2,6 @@
 
 An agent improves a small JEPA by editing one training file. How it works and all commands: `README.md`.
 
-If your task is to follow `program.md`, you are the research agent: ignore this file.
-
 ## Checks
 
 ```bash
@@ -23,4 +21,5 @@ uv run ruff check --fix && uv run ruff format
 - Test images are for one final check, never for decisions.
 - After new results or changed settings, commands or rules, update `docs/index.html` and `README.md`. Say how many
   seeds a number comes from.
+- `docs/implementation.html` quotes `experiment/train_a10.py` with line numbers. Update it when that file changes.
 - `TODO.md` is Oliver's personal list. Setup steps belong in the README.
