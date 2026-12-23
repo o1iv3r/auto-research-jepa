@@ -135,8 +135,12 @@ def test_agent_sees_the_benchmark_and_only_its_train_py_comes_back(make_loop, mo
 
 
 def test_local_trainer_runs_the_benchmark(tmp_path, tiny_dataset):
-    (tmp_path / "train.py").write_text(TRAIN_PY)
+    # A tiny model: one step of the real one can overrun this budget on a slow CPU.
+    small = TRAIN_PY.replace("WIDTH = 32", "WIDTH = 8").replace("BATCH_SIZE = 128", "BATCH_SIZE = 16")
+    assert small != TRAIN_PY
+    (tmp_path / "train.py").write_text(small)
     result = LocalTrainer(budget=1, device="cpu").train(tmp_path, seed=3)
+    assert result, (tmp_path / "seed3.log").read_text()
     assert result["seed"] == 3 and result["num_steps"] > 0
     assert (tmp_path / "seed3.log").read_text().startswith("step")
     (tmp_path / "train.py").write_text("def train(task): raise ValueError('broken')")
