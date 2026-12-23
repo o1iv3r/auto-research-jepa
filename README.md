@@ -238,21 +238,27 @@ New ideas and the current best are treated alike: the higher average wins. The r
    twice. They count towards its average. If that is no longer above the average of the version it
    replaced, that version is the best again.
 
-This keeps some changes that do nothing, in return for finding more small gains. From
-`uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline runs:
+**Measured noise of one seed:** 0.18 points for `train_a10.py` on an A10 (ten seeds, average 78.8%, range 78.4% to
+79.1%, 23 December 2026). For `train.py` on a CPU it was about 0.77 points, from only three runs.
 
-| True gain of an idea | Kept | Runs per idea |
-|---|---|---|
-| -1 point | 1% | 1.2 |
-| -0.5 points | 7% | 1.6 |
-| none | 25% | 2.5 |
-| +0.5 points | 56% | 3.5 |
-| +1 point | 81% | 4.3 |
+The rule keeps some changes that do nothing, in return for finding more small gains. From
+`uv run tools/simulate_keep_rule.py --sd 0.18` and `--sd 0.77`:
+
+| True gain of an idea | Kept, A10 | Runs per idea, A10 | Kept, CPU | Runs per idea, CPU |
+|---|---|---|---|---|
+| -1 point | 0% | 1.0 | 1% | 1.2 |
+| -0.5 points | 0% | 1.0 | 7% | 1.6 |
+| none | 25% | 2.5 | 25% | 2.5 |
+| +0.5 points | 99% | 5.0 | 56% | 3.5 |
+| +1 point | 100% | 5.0 | 81% | 4.3 |
+
+More seeds do not remove the error from the 10k validation images, about 0.4 points for a single score. A repeatable
+gain of a few tenths can therefore still be specific to these images.
 
 Two settings in `keep_rule.py` control how fast ideas are dropped: `SCREEN_SE` is how far below the best the
 first seed may be, `STOP_SE` ends the confirmation early. A more patient rule finds more of the small
 gains (78% at +0.5 points) but tries fewer ideas for the same money. Simulated true gain in points
-after 200 training runs, for three guesses at how good the agent's ideas are:
+after 200 training runs at the CPU noise, for three guesses at how good the agent's ideas are:
 
 | Rule | Many good ideas | Some | Few |
 |---|---|---|---|
