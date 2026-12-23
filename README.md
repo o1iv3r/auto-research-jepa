@@ -159,7 +159,7 @@ the next upload fills the gaps.
   (32x32) and local (16x16) views it wants, not how they are drawn.
 - **Probe.** Logistic regression on standardized features, solved with L-BFGS, no tuning and no
   seed. At most 512 features, so width alone cannot buy score.
-- **Decision.** A change is kept only if its gain is clear of the measured noise, see below.
+- **Decision.** A change is kept if its average over fresh seeds is higher than that of the best, see below.
 - **Wall clock is part of the task.** Scores are only comparable on the same hardware with
   nothing else running. The loop refuses to mix settings within one tag.
 - **Safety.** The agent has file tools in a throwaway directory and no shell. The loop rejects
@@ -168,33 +168,45 @@ the next upload fills the gaps.
 
 ## When a change is kept
 
-Two seeds of the same code differ by more than many real improvements. So the loop measures that
-noise first and only spends extra runs on ideas that could reach the top. The rule is in `decide.py`:
+New ideas and the current best are treated alike: the higher average wins. The rule is in `decide.py`:
 
 1. **Measure.** The baseline runs with 10 seeds (`--baseline-seeds`). Their standard deviation is the
-   noise of one seed, and every threshold follows from it.
-2. **Screen.** An idea gets one seed. If that does not beat the average of the current best, it is dropped.
-3. **Confirm.** Otherwise it gets up to 4 fresh seeds. The screening seed no longer counts, because it
-   was picked for being high. The idea is dropped as soon as the fresh seeds average no gain, and kept
-   if after all 4 the gain is at least 1.64 standard errors. With 0.77 points of noise that is 0.75
-   points against a best with 10 seeds and 0.89 against one with 4.
-4. **Recheck.** After every 5 further experiments (`--recheck-every`) the current best gets 2 new seeds,
-   at most twice. If the recheck seeds show no gain over the version it replaced, it is dropped and that
-   version is the best again.
+   noise of one seed.
+2. **Screen.** An idea gets one seed. It is dropped if that is more than one standard error (for a single
+   seed, the noise itself) below the average of the current best.
+3. **Confirm.** Otherwise it gets 4 fresh seeds. If their average is above that of the best, it is the new
+   best. The first seed does not count, because it had to be high enough to get here.
+4. **Recheck.** After every 5 further experiments (`--recheck-every`) the best gets 2 new seeds, at most
+   twice. They count towards its average. If that is no longer above the average of the version it
+   replaced, that version is the best again.
 
-What to expect, from `uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline
-runs:
+This finds most small gains, at the price of keeping some changes that do nothing. From
+`uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline runs:
 
-| True gain of an idea | Kept | Still kept after rechecks | Runs per idea |
+| True gain of an idea | Kept | Runs per idea |
+|---|---|---|
+| -1 point | 2% | 2.6 |
+| -0.5 points | 14% | 3.5 |
+| none | 44% | 4.2 |
+| +0.5 points | 78% | 4.7 |
+| +1 point | 95% | 4.9 |
+
+Two settings in `decide.py` save runs. `STOP_SE` ends the confirmation early when an idea falls clearly
+behind, `SCREEN_SE` sets how far below the best the first seed may be. Simulated true gain in points
+after 200 training runs, for three guesses at how good the agent's ideas are:
+
+| Rule | Many good ideas | Some | Few |
 |---|---|---|---|
-| -1 point | 0% | 0% | 1.1 |
-| none | 3% | 2% | 2.2 |
-| +0.5 points | 22% | 18% | 3.3 |
-| +1 point | 62% | 60% | 4.3 |
-| +2 points | 99% | 99% | 5.0 |
+| as set (`SCREEN_SE = 1`, no early stop) | 14.4 | 4.7 | 1.4 |
+| with `STOP_SE = 1` | 16.8 | 5.9 | 1.7 |
+| `SCREEN_SE = 0`, `STOP_SE = 0.5` | 20.3 | 7.2 | 2.0 |
 
-After the baseline of a real run, `uv run tools/simulate_keep_rule.py --tag gpu1` gives this table for
-the noise measured there. The simulation assumes the same noise for every version.
+Compare the rows, not the absolute numbers: they rest on made-up ideas whose gains simply add up. If
+asking the agent costs as much as several runs (`--idea-cost`), the rules come closer together. The
+score of the best is too high by about 0.2 to 0.5 points in these simulations, because winners
+are partly lucky. The test set gives the honest number at the end.
+
+After the baseline of a real run, use `--tag gpu1` instead of `--sd` for the noise measured there.
 
 ## Why the probe and not the LeJEPA loss
 

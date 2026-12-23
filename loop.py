@@ -230,7 +230,7 @@ class Loop:
         best = scores(self.entry(entry["parent"]))
         if not entry["runs"] and not self.train(entry, "screen"):
             return "crash"
-        if not decide.passes_screen(entry["runs"][0]["val_acc"], best):
+        if not decide.passes_screen(entry["runs"][0]["val_acc"], best, self.state["noise_sd"]):
             return "discard"
         while (action := decide.confirm(scores(entry), best, self.state["noise_sd"])) == "more":
             if not self.train(entry, "confirm"):
@@ -283,7 +283,7 @@ class Loop:
                 print(f"MLflow logging failed, runs.json is complete: {type(e).__name__}: {e}", flush=True)
 
     def recheck(self):
-        """Every few experiments, run a kept change with new seeds. Go back to its parent if the gain is gone."""
+        """Every few experiments, give the best new seeds, which count. Go back to its parent if the gain is gone."""
         entry = self.entry(self.state["best"])
         if entry["parent"] is None:
             return
@@ -303,7 +303,7 @@ class Loop:
                 crashed = not self.train(entry, "recheck") and not self.train(entry, "recheck")
         entry["rechecks_done"] = len(rounds)
         self.rate(entry)
-        if crashed or not decide.survives_recheck(fresh(), scores(self.entry(entry["parent"]))):
+        if crashed or not decide.survives_recheck(scores(entry), scores(self.entry(entry["parent"]))):
             entry["status"] = "dropped"
             self.state["best"] = entry["parent"]
         self.save()
@@ -326,13 +326,13 @@ class Loop:
     def situation(self):
         best = self.best_scores()
         sd = self.state["noise_sd"]
-        needed = decide.threshold(sd, decide.CONFIRM_SEEDS, len(best))
         return (
             f"Hardware: {self.state['hardware']}. Time budget: {self.args.budget:.0f}s of training.\n"
             f"Current best: {self.state['best']} with val_acc {decide.mean(best):.4f}, average of {len(best)} seeds.\n"
             f"Noise: the standard deviation of a single seed is {sd:.4f}.\n"
-            f"A change is dropped if its first seed does not beat the best. Otherwise it is judged on up to "
-            f"{decide.CONFIRM_SEEDS} fresh seeds and has to gain about {needed:.4f} to be kept.\n"
+            f"A change is dropped if its first seed is below {decide.mean(best) - decide.SCREEN_SE * sd:.4f}. Otherwise "
+            f"it gets up to {decide.CONFIRM_SEEDS} fresh seeds and is kept if their average is above the best's.\n"
+            "So a small gain in the table may still be luck.\n"
             "In results.tsv, `gain` is against the best at that time. Status `dropped` means that a kept "
             "change lost its gain when it was rechecked with new seeds."
         )
