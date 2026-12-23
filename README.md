@@ -10,6 +10,8 @@ trained without labels. The baseline is [LeJEPA](https://arxiv.org/abs/2511.0854
 New to JEPAs? [`docs/index.html`](docs/index.html) explains the method and this setup with interactive
 figures. Open it in a browser, no server needed. `tools/record_explainer.py` recorded the training runs it shows.
 
+What to do next, starting with the first GPU run: [`TODO.md`](TODO.md).
+
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/). Runs on CPU or one NVIDIA GPU, picked automatically.

@@ -103,7 +103,7 @@ footer{padding-block:40px 64px}
 <li><b>Measuring it</b><ol><li><a href="#score"><span>5</span>How the model is scored</a></li><li><a href="#loss"><span>6</span>Why the training loss is not the score</a></li></ol></li>
 <li><b>The agent</b><ol><li><a href="#loop"><span>7</span>How the research loop works</a></li><li><a href="#noise"><span>8</span>When a change is kept</a></li><li><a href="#rules"><span>9</span>What the agent may change</a></li></ol></li>
 <li><b>Using it</b><ol><li><a href="#run"><span>10</span>How to run it</a></li><li><a href="#status"><span>11</span>Current status</a></li></ol></li>
-<li><b>Looking ahead</b><ol><li><a href="#limits"><span>12</span>Assumptions, limits and next steps</a></li></ol></li>
+<li><b>Reading it critically</b><ol><li><a href="#limits"><span>12</span>Assumptions and limits</a></li></ol></li>
 </ol></nav><div>
 <main>
 <div class="col"><p style="margin-top:40px">This project combines two ideas. The first is a <b>JEPA</b>, a joint-embedding predictive architecture: a network that learns to see by predicting its own internal descriptions of images. The second is <b>autoresearch</b>, Andrej Karpathy’s setup in which an AI agent edits a training file, runs it for five minutes, keeps the change if the score improves, and repeats.<sup><a href="#r4">4</a></sup></p>
@@ -195,7 +195,7 @@ uv run run.py --target 0.60</pre></div>
 uv run loop.py --tag gpu1 --modal --max-usd 20 --baseline my_gpu_train.py</pre></div>
 <h2 id="status">11. Current status</h2>
 <p>As of 23 December 2026 the loop, the baseline and the CPU dry run work. The current keep rule has only been simulated and covered by tests so far. Two things have not happened yet: a run on a real GPU, and a run in which the agent chooses its own experiments from start to finish. The baseline is also sized for a CPU. For scale, EB-JEPA reports 91% on CIFAR-10 with a larger network after 300 epochs.<sup><a href="#r5">5</a></sup></p></div>
-<div class="col"><h2 id="limits">12. Assumptions, limits and next steps</h2>
+<div class="col"><h2 id="limits">12. Assumptions and limits</h2>
 <p>The setup is small on purpose. That makes it fast and cheap, but each simplification is a bet. These are the main ones, what they rule out, and what would make the study stronger.</p></div>
 <div class="bets">
 <div><h3>A linear probe on CIFAR‑10 measures good features</h3><div><p><b>Limit.</b> The score covers ten classes of tiny photos and only what a linear classifier can read out. A version can win because it suits CIFAR-10, not because it learned to see better.</p><p><b>Improvement.</b> Test the winners on data the loop never used, such as CIFAR-100 or STL-10, and add a nearest-neighbour probe as a second opinion.</p></div></div>
@@ -208,14 +208,7 @@ uv run loop.py --tag gpu1 --modal --max-usd 20 --baseline my_gpu_train.py</pre><
 <div><h3>Progress comes from the agent’s ideas</h3><div><p><b>Limit.</b> Without a comparison nobody can tell. Claude knows the literature, so a gain may be a known trick applied here, and plain random search over the settings might do as well.</p><p><b>Improvement.</b> Give random search the same number of training runs. If the agent does not beat it, the agent adds no value yet.</p></div></div>
 </div>
 <div class="col"><details class="math"><summary>Maths: the error that more seeds cannot remove</summary><div><p>An accuracy \(p\) measured on \(N\) randomly drawn images has a standard error of</p>$$\sqrt{\frac{p(1-p)}{N}}\approx0.48\text{ points}\qquad(p=0.63,\ N=10{,}000)$$<p>Comparing two versions on the same images is more precise, because easy and hard images are easy and hard for both. If exactly one of two trained models is right on a share \(q\) of the images, the standard error of their difference \(\Delta\) is</p>$$\sqrt{\frac{q-\Delta^2}{N}}\approx0.45\text{ points}\qquad\text{if }q=0.2$$<p>The value of \(q\) is an example, not a measurement. Averaging several seeds makes this error smaller but does not remove it, because the images stay the same. Gains of a few tenths of a point may therefore hold only on this validation set. The final test on other images guards against that.</p></div></details>
-<p>The evidence so far is thin as well. The noise estimate rests on three CPU runs, the opening figure shows one run per setting, and the dry run tried four changes that were not chosen autonomously.</p>
-<h3 style="font-size:21px;margin:34px 0 14px">If the study is extended, in this order</h3>
-<ol class="rule"><li><b>Get a real baseline.</b> Pick a GPU and a model that fills it, then measure the noise with ten seeds.</li>
-<li><b>Run the agent against random search,</b> with the same number of training runs for both. This is the test of the whole idea.</li>
-<li><b>Challenge the winner.</b> Use several seeds, longer training, a second dataset and the test images, once. Remove each kept change in turn.</li>
-<li><b>Repeat the whole loop</b> from the same start at least three times. One loop is one sample, however many experiments it contains.</li>
-<li><b>Only then scale up,</b> for example to ImageNet-100, hidden-part prediction or video.</li></ol>
-<p>The first three steps would already show whether the agent finds real improvements. The last two would show whether they matter beyond this small setting.</p></div>
+<p>The evidence so far is thin as well. The noise estimate rests on three CPU runs, the opening figure shows one run per setting, and the dry run tried four changes that were not chosen autonomously.</p></div>
 </main>
 <footer class="col"><h2 id="references" style="margin-top:24px">References</h2><ol class="ref">
 <li id="r1">Dawid and LeCun. <a href="https://arxiv.org/abs/2306.02572">Introduction to Latent Variable Energy-Based Models: A Path Towards Autonomous Machine Intelligence</a>, 2023.</li>
