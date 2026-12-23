@@ -46,6 +46,7 @@ schedule, batch size, number of views, precision, `torch.compile`, and so on.
   throughput dominates. On GPU larger models and more views pay off.
 - `train_loss` is a diagnostic, not the goal. It is only comparable between runs with the same
   objective, lambda, batch size and views.
-- Seeds differ by a noise level given in the prompt. Do not chase differences below it.
+- Seeds differ by a noise level given in the prompt. Do not chase differences below it. `gain` in
+  `results.tsv` comes from one seed if `seeds` is 1, so treat small losses there as undecided.
 - Simpler is better. If removing something costs nothing, remove it.
 - If several experiments in a row failed, try something structurally different.

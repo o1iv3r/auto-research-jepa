@@ -63,7 +63,7 @@ independent brakes. Set the first one before the first run:
 
 ```bash
 uv run modal setup                                                     # log in, once
-uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # GPU smoke test: baseline only
+uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: GPU test and noise
 uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10 --resume   # with the agent
 ```
 
@@ -100,9 +100,9 @@ before, because scores would not be comparable otherwise. `--proposal` always ad
 ## See what worked
 
 **[`LEADERBOARD.md`](LEADERBOARD.md)** is rewritten after every experiment. It has the top 10, a table of
-what worked with the gain of each change, a table of what did not (worse, no clear difference, crashed,
-rejected), and the progress of each run. Gains are measured against the best version at that time.
-Only experiments with all seeds are ranked, and only against runs on the same hardware with the
+what worked with the gain of each change, a table of what did not (worse, no clear difference, gain
+gone on recheck, crashed, rejected), and the progress of each run. Gains are measured against the best version at that time.
+Only the baseline and ideas with all 4 confirmation seeds are ranked, and only against runs on the same hardware with the
 same time budget. `runs/` is not in git, so to share a run, copy its record first:
 
 ```bash
@@ -129,7 +129,8 @@ the next upload fills the gaps.
 | `run.py` | trains and scores one version of `train.py` | nobody |
 | `train.py` | architecture, objective, optimizer, schedule, batch size, number of views | the agent |
 | `program.md` | instructions for the agent | you |
-| `loop.py`, `agents.py` | keep or drop decision, the two ways to call Claude | you |
+| `loop.py`, `agents.py` | the research loop, the two ways to call Claude | you |
+| `decide.py` | when a change is kept, dropped or rechecked | you |
 | `leaderboard.py`, `tracking.py` | leaderboard and local MLflow | you |
 | `modal_runner.py` | GPU runs on Modal and the spending limit | you |
 
@@ -139,14 +140,42 @@ the next upload fills the gaps.
   (32x32) and local (16x16) views it wants, not how they are drawn.
 - **Probe.** Logistic regression on standardized features, solved with L-BFGS, no tuning and no
   seed. At most 512 features, so width alone cannot buy score.
-- **Decision.** Seed 0 screens a change. If it beats the mean of the current best, seed 1 runs
-  too, and the mean has to win by 0.01. Three seeds of the baseline spread over 0.0146, so smaller
-  gains cannot be told from luck with two seeds.
+- **Decision.** A change is kept only if its gain is clear of the measured noise, see below.
 - **Wall clock is part of the task.** Scores are only comparable on the same hardware with
   nothing else running. The loop refuses to mix settings within one tag.
 - **Safety.** The agent has file tools in a throwaway directory and no shell. The loop rejects
   code that imports other modules, reads files or reaches into the task object. That stops
   shortcuts, but it is not a sandbox: `train.py` runs with your user's rights.
+
+## When a change is kept
+
+Two seeds of the same code differ by more than many real improvements. So the loop measures that
+noise first and only spends extra runs on ideas that could reach the top. The rule is in `decide.py`:
+
+1. **Measure.** The baseline runs with 10 seeds (`--baseline-seeds`). Their standard deviation is the
+   noise of one seed, and every threshold follows from it.
+2. **Screen.** An idea gets one seed. If that does not beat the average of the current best, it is dropped.
+3. **Confirm.** Otherwise it gets up to 4 fresh seeds. The screening seed no longer counts, because it
+   was picked for being high. The idea is dropped as soon as the fresh seeds average no gain, and kept
+   if after all 4 the gain is at least 1.64 standard errors. With 0.77 points of noise that is 0.75
+   points against a best with 10 seeds and 0.89 against one with 4.
+4. **Recheck.** After every 5 further experiments (`--recheck-every`) the current best gets 2 new seeds,
+   at most twice. If the recheck seeds show no gain over the version it replaced, it is dropped and that
+   version is the best again.
+
+What to expect, from `uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline
+runs:
+
+| True gain of an idea | Kept | Still kept after rechecks | Runs per idea |
+|---|---|---|---|
+| -1 point | 0% | 0% | 1.1 |
+| none | 3% | 2% | 2.2 |
+| +0.5 points | 22% | 18% | 3.3 |
+| +1 point | 62% | 60% | 4.3 |
+| +2 points | 99% | 99% | 5.0 |
+
+After the baseline of a real run, `uv run tools/simulate_keep_rule.py --tag gpu1` gives this table for
+the noise measured there. The simulation assumes the same noise for every version.
 
 ## Why the probe and not the LeJEPA loss
 
@@ -168,7 +197,8 @@ the numbers as an indication. Data: [`results/loss_vs_probe.tsv`](results/loss_v
 
 ## Dry run on CPU
 
-One pass of the loop on 4 cores (Xeon 2.3 GHz with AMX), 5 minutes per run. The four changes were
+One pass of the loop on 4 cores (Xeon 2.3 GHz with AMX), 5 minutes per run. This was
+decided by an earlier rule: two seeds, both counted, and a gain of 0.01. The four changes were
 written by Claude Opus 5.6 in the session that built this repository and went in through
 `--proposal`, so this tests the harness and the decision rule. It is not yet an autonomous run.
 

@@ -26,12 +26,13 @@ import time
 from pathlib import Path
 
 import agents
+import decide
 import leaderboard
 import prepare
 import tracking
 
 ROOT = Path(__file__).resolve().parent
-COLUMNS = ["exp", "status", "val_acc", "seeds", "train_loss", "steps", "params_k", "cost_usd", "title", "hypothesis"]
+COLUMNS = ["exp", "status", "val_acc", "gain", "seeds", "train_loss", "steps", "params_k", "cost_usd", "title", "hypothesis"]
 ALLOWED_IMPORTS = {
     "torch", "numpy", "math", "random", "time", "copy", "itertools", "functools", "collections",
     "dataclasses", "contextlib", "typing", "__future__",
@@ -82,15 +83,22 @@ def describe_hardware(device):
     return f"CPU only, {os.cpu_count()} cores, {platform.machine()}"
 
 
+def scores(entry):
+    """Scores that were not picked for being high: every seed but the one that passed the screening."""
+    return [r["val_acc"] for r in entry["runs"] if r["role"] != "screen"]
+
+
 def summary(entry):
-    """One line of results.tsv: averages over the seeds of an experiment."""
+    """One line of results.tsv. Everything but the score is averaged over all seeds."""
     def mean(key, spec):
         values = [r[key] for r in entry["runs"] if r.get(key) is not None]
-        return format(sum(values) / len(values), spec) if values else ""
+        return format(decide.mean(values), spec) if values else ""
 
     row = {
         "exp": entry["exp"], "status": entry["status"], "seeds": len(entry["runs"]),
-        "val_acc": mean("val_acc", ".4f"), "train_loss": mean("train_loss", ".4f"),
+        "val_acc": "" if entry["score"] is None else f"{entry['score']:.4f}",
+        "gain": "" if entry["gain"] is None else f"{entry['gain']:+.4f}",
+        "train_loss": mean("train_loss", ".4f"),
         "steps": mean("num_steps", ".0f"), "params_k": mean("encoder_params_k", ".0f"),
         "cost_usd": "" if entry["cost_usd"] is None else f"{entry['cost_usd']:.3f}",
         "title": entry["title"], "hypothesis": entry["hypothesis"],
@@ -112,9 +120,10 @@ class Loop:
             self.modal = modal_runner.ModalRunner(args.gpu, ledger)
         # runs.json is the only state. results.tsv and best/ are derived from it.
         self.record_path = self.dir / "runs.json"
-        self.config = {k: getattr(args, k) for k in ("budget", "seeds", "min_delta", "device")}
+        self.config = {k: getattr(args, k) for k in ("budget", "baseline_seeds", "recheck_every", "device")}
         self.state = {
-            "config": self.config, "hardware": describe_hardware(args.device), "best": None, "experiments": [],
+            "config": self.config, "hardware": describe_hardware(args.device), "noise_sd": None, "best": None,
+            "experiments": [],
         }
 
     @property
@@ -151,9 +160,11 @@ class Loop:
             self.best_dir.mkdir(exist_ok=True)
             shutil.copy(self.dir / self.state["best"] / "train.py", self.best_dir)
 
+    def entry(self, exp):
+        return next(e for e in self.experiments if e["exp"] == exp)
+
     def best_scores(self):
-        entry = next(e for e in self.experiments if e["exp"] == self.state["best"])
-        return [r["val_acc"] for r in entry["runs"]]
+        return scores(self.entry(self.state["best"]))
 
     def experiment(self, exp_dir, seed):
         """Run one seed in its own process. Returns the result dict, or None if it crashed."""
@@ -183,29 +194,41 @@ class Loop:
                 f.write("\nkilled: timeout\n")
         return json.loads(out.read_text()) if code == 0 and out.exists() else None
 
-    def evaluate(self, entry, best_scores):
-        """
-        Seed 0 screens the candidate: only if it beats the mean of the current best is it run on
-        the remaining seeds, and then its own mean has to win by min_delta. This keeps lucky
-        runs out and costs a single run for most ideas.
+    def train(self, entry, role):
+        """One more seed for an experiment, saved at once. Returns False if it crashed."""
+        result = self.experiment(self.dir / entry["exp"], len(entry["runs"]))
+        if result is None:
+            return False
+        entry["runs"].append({**result, "role": role})
+        self.save()
+        return True
 
-        Every finished seed is saved at once. Seeds already on record are not run again.
+    def rate(self, entry):
+        """Update score and gain. Until there are fresh seeds, the screening score has to do."""
+        values = scores(entry) or [r["val_acc"] for r in entry["runs"]]
+        entry["score"] = decide.mean(values) if values else None
+        if values and entry["parent"]:
+            entry["gain"] = entry["score"] - decide.mean(scores(self.entry(entry["parent"])))
+
+    def evaluate(self, entry):
         """
-        best = sum(best_scores) / len(best_scores) if best_scores else None
-        runs = entry["runs"]
-        for seed in range(self.args.seeds):
-            if seed == len(runs):
-                result = self.experiment(self.dir / entry["exp"], seed)
-                if result is None:
+        Apply the keep rule in decide.py. It only looks at the seeds on record, so an interrupted
+        experiment goes on where it stopped.
+        """
+        if entry["parent"] is None:
+            while len(entry["runs"]) < self.args.baseline_seeds:
+                if not self.train(entry, "baseline"):
                     return "crash"
-                runs.append(result)
-                self.save()
-            if best_scores and seed == 0 and runs[0]["val_acc"] <= best:
-                return "discard"
-        if best_scores is None:
             return "baseline"
-        mean = sum(r["val_acc"] for r in runs) / len(runs)
-        return "keep" if mean >= best + self.args.min_delta else "discard"
+        best = scores(self.entry(entry["parent"]))
+        if not entry["runs"] and not self.train(entry, "screen"):
+            return "crash"
+        if not decide.passes_screen(entry["runs"][0]["val_acc"], best):
+            return "discard"
+        while (action := decide.confirm(scores(entry), best, self.state["noise_sd"])) == "more":
+            if not self.train(entry, "confirm"):
+                return "crash"
+        return action
 
     def add(self, proposal, status="running"):
         """Put a new experiment and its code on record before it is run."""
@@ -215,34 +238,67 @@ class Loop:
         (exp_dir / "train.py").write_text(proposal.code)
         self.experiments.append({
             "exp": exp, "status": status, "title": proposal.title, "hypothesis": proposal.hypothesis,
-            "cost_usd": proposal.cost_usd, "runs": [],
+            "cost_usd": proposal.cost_usd, "parent": self.state["best"], "score": None, "gain": None,
+            "recheck_at": [], "rechecks_done": 0, "runs": [],
         })
         self.save()
 
     def finish(self):
         """Run the last experiment on record to its decision, from wherever it stands."""
         entry = self.experiments[-1]
-        baseline = self.state["best"] is None
-        if baseline:
-            print(f"Baseline: {self.args.seeds} seeds, {self.args.budget:.0f}s each", flush=True)
         if entry["status"] == "running":
-            status = self.evaluate(entry, None if baseline else self.best_scores())
-            if baseline and status == "crash":
-                self.experiments.pop()   # so that a fixed train.py is used next time
-                self.save()
-                raise SystemExit(f"The baseline crashed, see {self.dir / entry['exp']}")
+            if entry["parent"] is None:
+                print(f"Baseline: {self.args.baseline_seeds} seeds, {self.args.budget:.0f}s each", flush=True)
+            status = self.evaluate(entry)
+            if entry["parent"] is None:
+                if status == "crash":
+                    self.experiments.pop()   # so that a fixed train.py is used next time
+                    self.save()
+                    raise SystemExit(f"The baseline crashed, see {self.dir / entry['exp']}")
+                self.state["noise_sd"] = decide.noise_sd(scores(entry))
+                print(f"Noise: one seed has a standard deviation of {self.state['noise_sd']:.4f}", flush=True)
             entry["status"] = status
+            self.rate(entry)
             if status in ("baseline", "keep"):
                 self.state["best"] = entry["exp"]
             self.save()
+        self.report(entry)
+
+    def report(self, entry):
         row = summary(entry)
-        print(f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':8s} {row['title']}", flush=True)
+        print(f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':7s} {row['gain']:8s} {row['title']}", flush=True)
         leaderboard.write(ROOT)
         if self.args.mlflow:
             try:
                 tracking.sync(self.args.tag, ROOT)
             except Exception as e:   # tracking must never stop the research
                 print(f"MLflow logging failed, runs.json is complete: {type(e).__name__}: {e}", flush=True)
+
+    def recheck(self):
+        """Every few experiments, run a kept change with new seeds. Go back to its parent if the gain is gone."""
+        entry = self.entry(self.state["best"])
+        if entry["parent"] is None:
+            return
+        rounds = entry["recheck_at"]
+        if len(rounds) == entry["rechecks_done"]:   # none under way: is one due?
+            since = rounds[-1] if rounds else self.experiments.index(entry) + 1
+            if len(rounds) == decide.RECHECK_ROUNDS or len(self.experiments) - since < self.args.recheck_every:
+                return
+            rounds.append(len(self.experiments))
+            self.save()
+        print(f"Rechecking {entry['exp']} with new seeds", flush=True)
+        fresh = lambda: [r["val_acc"] for r in entry["runs"] if r["role"] == "recheck"]
+        crashed = False
+        while not crashed and len(fresh()) < len(rounds) * decide.RECHECK_SEEDS:
+            # It ran before, so give a failure that has nothing to do with the code a second chance.
+            crashed = not self.train(entry, "recheck") and not self.train(entry, "recheck")
+        entry["rechecks_done"] = len(rounds)
+        self.rate(entry)
+        if crashed or not decide.survives_recheck(fresh(), scores(self.entry(entry["parent"]))):
+            entry["status"] = "dropped"
+            self.state["best"] = entry["parent"]
+        self.save()
+        self.report(entry)
 
     def workspace(self, exp_dir):
         """A fresh directory for the agent. Only its train.py is read back."""
@@ -259,19 +315,23 @@ class Loop:
         return ws
 
     def situation(self):
-        scores = self.best_scores()
-        mean = sum(scores) / len(scores)
+        best = self.best_scores()
+        sd = self.state["noise_sd"]
+        needed = decide.threshold(sd, decide.CONFIRM_SEEDS, len(best))
         return (
             f"Hardware: {self.state['hardware']}. Time budget: {self.args.budget:.0f}s of training.\n"
-            f"Current best: {self.state['best']} with val_acc {mean:.4f} (seeds: {scores}).\n"
-            f"A change is kept if seed 0 beats that mean and it then wins by {self.args.min_delta} on the mean "
-            f"of {self.args.seeds} seeds. Differences below {self.args.min_delta} are noise."
+            f"Current best: {self.state['best']} with val_acc {decide.mean(best):.4f}, average of {len(best)} seeds.\n"
+            f"Noise: the standard deviation of a single seed is {sd:.4f}.\n"
+            f"A change is dropped if its first seed does not beat the best. Otherwise it is judged on up to "
+            f"{decide.CONFIRM_SEEDS} fresh seeds and has to gain about {needed:.4f} to be kept.\n"
+            "In results.tsv, `gain` is against the best at that time. Status `dropped` means that a kept "
+            "change lost its gain when it was rechecked with new seeds."
         )
 
     def step(self):
         """One experiment. Returns False if the agent gave nothing usable."""
         if self.modal:   # do not ask the agent for an experiment there is no money to finish
-            self.modal.ledger.check(self.args.seeds * self.modal.worst_case)
+            self.modal.ledger.check((1 + decide.CONFIRM_SEEDS) * self.modal.worst_case)
         exp = f"exp_{len(self.experiments):03d}"
         ws = self.workspace(self.dir / exp)
         args = self.args
@@ -304,6 +364,7 @@ class Loop:
 
         failures = done = 0
         while done < (1 if self.args.proposal else self.args.experiments):
+            self.recheck()
             if self.step():
                 done, failures = done + 1, 0
                 continue
@@ -311,7 +372,7 @@ class Loop:
             if self.args.proposal or failures == 3:
                 raise SystemExit("Stopping: no usable proposal from the agent. Continue later with --resume.")
             time.sleep(60 * failures)
-        print(f"\nBest: {self.state['best']} {self.best_scores()}, code in {self.best_dir / 'train.py'}")
+        print(f"\nBest: {self.state['best']}, val_acc {decide.mean(self.best_scores()):.4f}, code in {self.best_dir / 'train.py'}")
 
 
 def main():
@@ -325,8 +386,8 @@ def main():
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
     p.add_argument("--experiments", type=int, default=10, help="experiments to run before stopping")
     p.add_argument("--budget", type=float, default=prepare.TIME_BUDGET, help="training seconds per run")
-    p.add_argument("--seeds", type=int, default=2)
-    p.add_argument("--min-delta", type=float, default=0.01, help="gain in mean val_acc needed to keep a change")
+    p.add_argument("--baseline-seeds", type=int, default=10, help="seeds of the baseline, which also measure the noise")
+    p.add_argument("--recheck-every", type=int, default=5, help="experiments between rechecks of a kept change")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--proposal", type=Path, help="run this train.py as the next experiment instead of asking an agent")
     p.add_argument("--title", default="manual proposal")
@@ -336,6 +397,8 @@ def main():
     p.add_argument("--max-usd", type=float, help="with --modal: stop before this month's GPU spending passes this")
     p.add_argument("--mlflow", action="store_true", help="also log every experiment to a local MLflow database")
     args = p.parse_args()
+    if args.baseline_seeds < 3:
+        p.error("--baseline-seeds must be at least 3 to measure the noise")
     if args.mlflow and importlib.util.find_spec("mlflow") is None:
         p.error("MLflow is not installed. Start the loop with `uv run --extra mlflow loop.py ...`")
     if args.modal:

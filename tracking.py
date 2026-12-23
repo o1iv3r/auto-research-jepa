@@ -39,7 +39,7 @@ def _log(client, experiment_id, tag, state, entry, folder):
     params = {**state["config"], "tag": tag, "hardware": state["hardware"], "change": entry["title"],
               "built_on": entry["parent"] or ""}
     metrics = {"seeds_run": len(entry["runs"]), "val_acc": entry["score"], "gain": entry["gain"],
-               "agent_cost_usd": entry["cost_usd"]}
+               "noise_sd": state.get("noise_sd"), "agent_cost_usd": entry["cost_usd"]}
     for i, result in enumerate(entry["runs"]):
         metrics.update({f"seed{i}/{k}": result.get(k) for k in SEED_METRICS})
     batch = [Metric(k, float(v), now, 0) for k, v in metrics.items() if v is not None]
@@ -62,7 +62,7 @@ def _log(client, experiment_id, tag, state, entry, folder):
 
 
 def sync(tag, root=leaderboard.ROOT):
-    """Log every finished experiment of a tag that is not in MLflow yet. Returns how many were added."""
+    """Log every finished experiment that is not in MLflow yet or got more seeds. Returns how many."""
     from mlflow import MlflowClient
 
     runs = Path(root) / "runs"
@@ -77,18 +77,21 @@ def sync(tag, root=leaderboard.ROOT):
             tag, artifact_location=(runs / "mlflow-artifacts" / tag).as_uri(),
         )
 
+    judged = leaderboard.judge(state)
+    current = {e["exp"]: (e["status"], len(e["runs"])) for e in judged}
     present, page = set(), None
     while True:
         found = client.search_runs([experiment_id], page_token=page)
         for run in found:
-            if run.info.status == "RUNNING":
+            logged = run.data.tags["status"], int(run.data.metrics.get("seeds_run", -1))
+            if run.info.status == "RUNNING" or logged != current.get(run.data.tags["exp"]):
                 client.delete_run(run.info.run_id)
             else:
                 present.add(run.data.tags["exp"])
         page = found.token
         if not page:
             break
-    missing = [e for e in leaderboard.judge(state) if e["exp"] not in present]
+    missing = [e for e in judged if e["exp"] not in present]
     for entry in missing:
         _log(client, experiment_id, tag, state, entry, folder)
     return len(missing)

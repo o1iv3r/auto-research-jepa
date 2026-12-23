@@ -10,46 +10,60 @@ runs/*/runs.json (local); for a tag in both places the local one counts.
 
 import argparse
 import json
+import math
 import shutil
 from pathlib import Path
+
+from decide import CONFIRM_SEEDS, mean
 
 ROOT = Path(__file__).resolve().parent
 TOP = 10
 
 
-def mean(values):
-    return sum(values) / len(values)
+def upgrade(state):
+    """Records from before the keep rule used measured noise lack a few fields. Fill them in."""
+    best = None
+    for e in state["experiments"]:
+        if "score" in e:
+            return state
+        e["score"] = mean([r["val_acc"] for r in e["runs"]]) if e["runs"] else None
+        e["parent"] = best["exp"] if best else None
+        e["gain"] = e["score"] - best["score"] if best and e["runs"] else None
+        for r in e["runs"]:
+            r["role"] = "confirm"   # the old rule used all seeds alike
+        if e["status"] in ("baseline", "keep"):
+            best = e
+    return state
+
+
+def verdict(state, entry):
+    """The status in words."""
+    if entry["status"] == "discard":
+        noise = state.get("noise_sd") or state["config"].get("min_delta", 0)
+        return "no clear difference" if entry["gain"] > -noise else "worse"
+    return {
+        "baseline": "baseline", "keep": "kept", "dropped": "gain gone on recheck",
+        "crash": "crashed", "rejected": "rejected before training",
+    }[entry["status"]]
 
 
 def judge(state):
     """
-    Add to each finished experiment what it was up against at the time:
-    score, gain over the best version it was derived from, and a verdict in words.
+    All finished experiments with a verdict, the uncertainty of the score, and whether they had
+    enough seeds to be ranked.
     """
-    seeds, min_delta = state["config"]["seeds"], state["config"]["min_delta"]
-    best = None   # (experiment name, score)
+    full = state["config"].get("seeds", CONFIRM_SEEDS)
+    sd = state.get("noise_sd")
     judged = []
-    for e in state["experiments"]:
+    for e in upgrade(state)["experiments"]:
         if e["status"] == "running":
             continue
-        score = mean([r["val_acc"] for r in e["runs"]]) if e["runs"] else None
-        gain = score - best[1] if best and score is not None else None
-        if e["status"] == "rejected":
-            verdict = "rejected before training"
-        elif e["status"] == "crash":
-            verdict = "crashed"
-        elif e["status"] == "baseline":
-            verdict = "baseline"
-        elif e["status"] == "keep":
-            verdict = "kept"
-        elif abs(gain) < min_delta:
-            verdict = "no clear difference"
-        else:
-            verdict = "worse"
-        judged.append({**e, "score": score, "gain": gain, "verdict": verdict,
-                       "parent": best[0] if best else None, "complete": len(e["runs"]) == seeds})
-        if e["status"] in ("baseline", "keep"):
-            best = e["exp"], score
+        fresh = sum(r["role"] != "screen" for r in e["runs"])
+        judged.append({
+            **e, "verdict": verdict(state, e), "fresh": fresh,
+            "complete": fresh >= full or e["status"] == "baseline",
+            "error": sd / math.sqrt(fresh) if sd and fresh else None,
+        })
     return judged
 
 
@@ -74,12 +88,12 @@ def pct(value, sign=False):
 def section(title, records):
     """One leaderboard for all runs with the same hardware and time budget."""
     entries = [dict(e, tag=tag) for tag, state in records.items() for e in judge(state)]
-    # An experiment dropped after one seed has too noisy a score to be ranked.
+    # Ideas that were dropped early have too few seeds for a fair rank.
     ranked = sorted((e for e in entries if e["complete"] and e["status"] != "crash"), key=lambda e: -e["score"])
     average = lambda e, key: mean([r[key] for r in e["runs"]])
     out = [f"## {title}", "", f"### Top {TOP}", "", table(
-        ["#", "Accuracy %", "Seeds", "Change", "Params (k)", "Steps", "Status", "Run"],
-        [[i, pct(e["score"]), " / ".join(pct(r["val_acc"]) for r in e["runs"]), e["title"],
+        ["#", "Accuracy %", "±", "Seeds", "Change", "Params (k)", "Steps", "Status", "Run"],
+        [[i, pct(e["score"]), pct(e["error"]), e["fresh"], e["title"],
           f"{average(e, 'encoder_params_k'):.0f}", f"{average(e, 'num_steps'):.0f}", e["verdict"],
           f"{e['tag']}/{e['exp']}"] for i, e in enumerate(ranked[:TOP], 1)],
     )]
@@ -95,7 +109,7 @@ def section(title, records):
     else:
         out.append("Nothing was kept yet.")
 
-    dropped = [e for e in entries if e["status"] in ("discard", "crash", "rejected")]
+    dropped = [e for e in entries if e["status"] in ("discard", "dropped", "crash", "rejected")]
     out += ["", "### What did not work", ""]
     if dropped:
         out.append(table(
@@ -112,11 +126,12 @@ def section(title, records):
     for tag, state in records.items():
         judged = judge(state)
         steps = [e for e in judged if e["status"] in ("baseline", "keep")]
+        noise = state.get("noise_sd")
         if steps:
             count = len(judged) - 1
             rows.append([tag, count, f"{sum(e['status'] == 'keep' for e in judged)} of {count}",
-                         " → ".join(pct(e["score"]) for e in steps)])
-    out.append(table(["Run", "Experiments", "Kept", "Best accuracy % over time"], rows))
+                         pct(noise), " → ".join(pct(e["score"]) for e in steps)])
+    out.append(table(["Run", "Experiments", "Kept", "Noise of one seed", "Best accuracy % over time"], rows))
     return "\n".join(out)
 
 
@@ -128,9 +143,15 @@ def render(records):
     intro = (
         "# Leaderboard\n\n"
         "Generated by `leaderboard.py`, do not edit. Scores are linear-probe accuracy on the validation "
-        "images, averaged over seeds. **Gain** is in percentage points against the best version at that "
-        "time, which the change was built on. Runs are only ranked together if hardware and time budget match."
+        "images. They leave out the first seed of an idea, which only decides whether it gets more seeds. "
+        "**±** is the standard error. **Gain** is in percentage points against the version the change was "
+        "built on, the best at that time. Runs are only ranked together if hardware and time budget match."
     )
+    if any(not s.get("noise_sd") for s in records.values()):
+        intro += (
+            " Runs without a noise figure were decided by an older rule: two seeds, both counted, "
+            "and a fixed threshold."
+        )
     return "\n\n".join([intro, *(section(k, v) for k, v in sorted(groups.items()))]) + "\n"
 
 
