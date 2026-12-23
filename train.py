@@ -107,7 +107,7 @@ def train(task):
     opt = torch.optim.AdamW([
         {"params": [p for p in params if p.ndim > 1], "weight_decay": WEIGHT_DECAY},
         {"params": [p for p in params if p.ndim <= 1], "weight_decay": 0.0},
-    ], lr=LR)
+    ], lr=LR, fused=device.type == "cuda")
 
     while not task.done():
         for group in opt.param_groups:
@@ -128,6 +128,6 @@ def train(task):
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
-        task.report(encoder, loss.item())
+        task.report(encoder, loss)
 
     return encoder

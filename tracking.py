@@ -23,7 +23,8 @@ os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 LOSS_LINE = re.compile(r"^step\s+(\d+)\s+([\d.]+)s\s+loss\s+(\S+)", re.M)
-SEED_METRICS = ("val_acc", "train_loss", "num_steps", "encoder_params_k", "peak_memory_mb", "total_seconds")
+SEED_METRICS = ("val_acc", "train_loss", "num_steps", "encoder_params_k", "peak_memory_mb", "total_seconds",
+                "gpu_util", "gpu_power", "paid_seconds")
 
 
 def _log(client, experiment_id, tag, state, entry, folder):

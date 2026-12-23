@@ -63,15 +63,34 @@ independent brakes. Set the first one before the first run:
 
 ```bash
 uv run modal setup                                                     # log in, once
-uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: GPU test and noise
+uv run tools/gpu_bench.py --max-usd 2                                  # which GPU and model size, well under $1
+uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: noise
 uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10 --resume   # with the agent
 ```
 
 An L4 with 2 CPU cores and 8 GB of memory costs about $0.90 per hour, so a 5-minute run is roughly
-$0.10 including startup and the probe. The worst case booked per run is $0.37: every run has a hard
-time limit, no retries, one container at a time, and no container stays idle. Modal also bills for
+$0.10 including startup and the probe. The worst case booked per run is $0.38: every run has a hard
+time limit, no retries, one container at a time, and a container without work stops after 10 seconds. Modal also bills for
 building the image, once per change of the dependencies. The spending record is
 `runs/modal_spend.json`; deleting it resets the loop's limit, not Modal's.
+
+### Getting the most out of the paid time
+
+- **No GPU while the agent thinks.** A container only runs during training runs.
+- **One start per experiment.** All seeds of one experiment share a container, so only the first pays
+  for the start. The next experiment gets a fresh one and cannot find leftovers of the last.
+- **No waiting for the CPU.** All images are in GPU memory and augmented there. The CPU queues up to two
+  steps ahead, and losses are fetched every 50 steps or 5 seconds instead of after each step.
+- **A model that fills the GPU.** `train.py` is sized for a CPU and will leave a GPU mostly unused. Run
+  `tools/gpu_bench.py` first: it compares model and batch sizes on L4 and A10 by speed, GPU use and
+  images per dollar. Save the settings you pick as a copy of `train.py` and start the loop with
+  `--baseline my_gpu_train.py`. The agent can go on from there.
+- **Numbers for every run.** `gpu_util` is the share of time the GPU did anything, `gpu_power` its power
+  draw as a share of the limit, which says more about how much of it was used. Both are in
+  `results.tsv` for the agent. At the end the loop prints how much of the paid time was training.
+
+Several runs at once on one GPU would also raise its use, but each would then get less training in its
+5 minutes, and the result would depend on its neighbours. A larger model uses the GPU without that.
 
 The container has no network and no credentials, so the agent's code is better isolated there than
 on your own machine.
