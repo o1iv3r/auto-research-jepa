@@ -1,6 +1,0 @@
-exp	status	val_acc	seeds	train_loss	steps	params_k	cost_usd	title	hypothesis
-exp_000	baseline	0.6290	2	0.0930	4361	307		unmodified train.py	
-exp_001	discard	0.6199	1	0.0945	3978	307		return a running average of the encoder weights	Averaging late weights removes gradient noise from small batches at no extra compute per step.
-exp_002	keep	0.6424	2	0.0952	3885	307		features and loss on the last two stages	Concatenating pooled features of the last two stages gives the probe lower-level information at no extra cost.
-exp_003	discard	0.6426	2	0.1007	3753	307		4 global views of 64 images instead of 2 of 128	More views per image give a less noisy target embedding for the same number of crops per step.
-exp_004	keep	0.6548	2	0.0979	2610	690		width 48 instead of 32	The gain from capacity may outweigh the loss in steps; at 32 the curve flattens near the end.

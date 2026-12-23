@@ -35,7 +35,7 @@ schedule, batch size, number of views, precision, `torch.compile`, and so on.
 4. Allowed imports: torch, numpy, and the pure-computation modules of the standard library. The
    harness rejects anything else.
 5. `train(task)` must stop when `task.done()` is true. Overrunning the budget invalidates a run.
-   Call `task.report(encoder, loss.item())` once per step.
+   Call `task.report(encoder, loss)` once per step, with the loss as a tensor.
 
 ## How to work
 
@@ -44,8 +44,15 @@ schedule, batch size, number of views, precision, `torch.compile`, and so on.
 - Write the hypothesis before the edit: what should improve, and why.
 - The hardware line in the prompt matters. On CPU a run has only some hundred steps, so
   throughput dominates. On GPU larger models and more views pay off.
+- On a GPU, `results.tsv` shows `gpu_util`, the share of time the GPU did anything, and `gpu_power`,
+  its power draw as a share of the limit. Low power means that the GPU could do more in the same
+  time: larger batches, wider or deeper models, higher resolution, more views. Low `gpu_util` means that
+  it waits for the CPU: avoid `.item()`, `.cpu()`, `print`, `if` on tensor values and tensors made
+  from Python lists inside the loop. `torch.compile` also helps, but its compile time counts.
+  High numbers are not the goal, `val_acc` is.
 - `train_loss` is a diagnostic, not the goal. It is only comparable between runs with the same
   objective, lambda, batch size and views.
-- Seeds differ by a noise level given in the prompt. Do not chase differences below it.
+- Seeds differ by a noise level given in the prompt. Do not chase differences below it. `gain` in
+  `results.tsv` comes from one seed if `seeds` is 1, so treat small losses there as undecided.
 - Simpler is better. If removing something costs nothing, remove it.
 - If several experiments in a row failed, try something structurally different.

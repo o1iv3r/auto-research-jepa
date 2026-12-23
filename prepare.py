@@ -6,12 +6,14 @@ The agent must not change this file. It only edits train.py.
     uv run prepare.py        # one-time download of CIFAR-10 (about 145 MB)
 """
 
+import functools
 import hashlib
 import io
 import math
 import os
 import time
 import urllib.request
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +33,11 @@ BUDGET_TOLERANCE = 1.05   # a run that trains longer than this times the budget 
 
 MEAN = (0.4914, 0.4822, 0.4465)
 STD = (0.2470, 0.2435, 0.2616)
+LUMA = (0.299, 0.587, 0.114)
+
+REPORT_STEPS = 50         # fetch the losses from the GPU after this many steps
+REPORT_SECONDS = 5        # or this many seconds
+MAX_STEPS_AHEAD = 2       # steps the CPU may queue before the GPU has finished them
 
 CACHE_DIR = Path(os.environ.get("JEPA_CACHE", Path.home() / ".cache" / "auto-research-jepa"))
 REVISION = "0b2714987fa478483af9968de7c934580d0bb9a2"
@@ -88,11 +95,15 @@ def load_split(split, device):
         return torch.from_numpy(f["x"]).to(device), torch.from_numpy(f["y"]).to(device)
 
 
+@functools.lru_cache
+def per_channel(values, device):
+    """Cached, because copying even three numbers to the GPU makes the CPU wait for it."""
+    return torch.tensor(values, device=device).view(1, 3, 1, 1)
+
+
 def normalize(x):
     """uint8 images to normalized floats. This is all the preprocessing the probe uses."""
-    mean = torch.tensor(MEAN, device=x.device).view(1, 3, 1, 1)
-    std = torch.tensor(STD, device=x.device).view(1, 3, 1, 1)
-    return (x.float() / 255 - mean) / std
+    return (x.float() / 255 - per_channel(MEAN, x.device)) / per_channel(STD, x.device)
 
 
 def random_view(x, size, scale):
@@ -123,7 +134,7 @@ def random_view(x, size, scale):
         return torch.where(jitter, f, torch.ones_like(f))
 
     jitter = torch.rand(B, 1, 1, 1, device=device) < 0.8
-    luma = torch.tensor([0.299, 0.587, 0.114], device=device).view(1, 3, 1, 1)
+    luma = per_channel(LUMA, device)
     x = (x * factor(0.4)).clamp(0, 1)
     mean = (x * luma).sum(1, keepdim=True).mean((2, 3), keepdim=True)
     x = (mean + (x - mean) * factor(0.4)).clamp(0, 1)
@@ -134,9 +145,7 @@ def random_view(x, size, scale):
     )
     x = (gray + (x - gray) * saturation).clamp(0, 1)
 
-    mean = torch.tensor(MEAN, device=device).view(1, 3, 1, 1)
-    std = torch.tensor(STD, device=device).view(1, 3, 1, 1)
-    return (x - mean) / std
+    return (x - per_channel(MEAN, device)) / per_channel(STD, device)
 
 
 # ---------------------------------------------------------------------------
@@ -158,14 +167,21 @@ class Task:
         task.progress()   fraction of the time budget used, 0.0 to 1.0
         task.done()       True once the budget is used up
         task.report(encoder, loss)
-                          call once per step; the harness logs and may probe (clock paused)
+                          call once per step with the loss as a tensor. The harness logs and may
+                          probe (clock paused). Do not call loss.item() yourself: it makes
+                          the GPU wait for the CPU.
+
+    On a GPU the CPU may run up to two steps ahead, so that the GPU always has work queued.
+    The clock is therefore exact to about two steps. The final time is measured exactly.
     """
 
     def __init__(self, images, device, budget, on_report=None):
         self.device = device
         self.num_images = images.size(0)
         self.steps = 0
-        self.last_loss = float("nan")
+        self._pending = []       # losses not fetched from the GPU yet
+        self._last_flush = 0.0
+        self._queued = deque()   # GPU markers at the end of the latest steps
         self._images = images
         self._budget = budget
         self._on_report = on_report
@@ -192,8 +208,8 @@ class Task:
     def start_clock(self):
         self._start = time.perf_counter()
 
-    def elapsed(self):
-        if self.device.type == "cuda":
+    def elapsed(self, exact=False):
+        if exact and self.device.type == "cuda":
             torch.cuda.synchronize()
         return time.perf_counter() - self._start - self._paused
 
@@ -205,11 +221,23 @@ class Task:
 
     def report(self, encoder, loss):
         self.steps += 1
-        if self._on_report is None:
-            return
-        elapsed = self.elapsed()
+        if self.device.type == "cuda":
+            marker = torch.cuda.Event()
+            marker.record()
+            self._queued.append(marker)
+            if len(self._queued) > MAX_STEPS_AHEAD:
+                self._queued.popleft().synchronize()
+        self._pending.append(loss.detach() if torch.is_tensor(loss) else torch.tensor(float(loss)))
+        if self.steps % REPORT_STEPS == 0 or self.elapsed() - self._last_flush >= REPORT_SECONDS:
+            self.flush(encoder)
+
+    def flush(self, encoder):
+        """Hand the losses since the last call to the harness. The clock is paused once the GPU is idle."""
+        elapsed = self.elapsed(exact=True)
         begin = time.perf_counter()
-        self._on_report(self, encoder, loss, elapsed)
+        if self._pending and self._on_report:
+            self._on_report(self, encoder, torch.stack(self._pending).tolist(), elapsed)
+        self._pending, self._last_flush = [], elapsed
         self._paused += time.perf_counter() - begin
 
 

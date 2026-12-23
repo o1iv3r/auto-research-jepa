@@ -1,0 +1,156 @@
+{
+  "config": {
+    "budget": 300,
+    "seeds": 2,
+    "min_delta": 0.01,
+    "device": "cpu"
+  },
+  "hardware": "CPU only, 4 cores, x86_64",
+  "best": "exp_004",
+  "experiments": [
+    {
+      "exp": "exp_000",
+      "status": "baseline",
+      "title": "unmodified train.py",
+      "hypothesis": "",
+      "cost_usd": null,
+      "runs": [
+        {
+          "val_acc": 0.636,
+          "train_loss": 0.09187,
+          "train_seconds": 300.1,
+          "total_seconds": 307.0,
+          "num_steps": 4419,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1033,
+          "seed": 0,
+          "device": "cpu"
+        },
+        {
+          "val_acc": 0.6221,
+          "train_loss": 0.09405,
+          "train_seconds": 300.0,
+          "total_seconds": 307.3,
+          "num_steps": 4303,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1025,
+          "seed": 1,
+          "device": "cpu"
+        }
+      ]
+    },
+    {
+      "exp": "exp_001",
+      "status": "discard",
+      "title": "return a running average of the encoder weights",
+      "hypothesis": "Averaging late weights removes gradient noise from small batches at no extra compute per step.",
+      "cost_usd": null,
+      "runs": [
+        {
+          "val_acc": 0.6199,
+          "train_loss": 0.09445,
+          "train_seconds": 300.0,
+          "total_seconds": 306.9,
+          "num_steps": 3978,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1024,
+          "seed": 0,
+          "device": "cpu"
+        }
+      ]
+    },
+    {
+      "exp": "exp_002",
+      "status": "keep",
+      "title": "features and loss on the last two stages",
+      "hypothesis": "Concatenating pooled features of the last two stages gives the probe lower-level information at no extra cost.",
+      "cost_usd": null,
+      "runs": [
+        {
+          "val_acc": 0.6472,
+          "train_loss": 0.09411,
+          "train_seconds": 300.0,
+          "total_seconds": 307.1,
+          "num_steps": 3937,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1032,
+          "seed": 0,
+          "device": "cpu"
+        },
+        {
+          "val_acc": 0.6377,
+          "train_loss": 0.09626,
+          "train_seconds": 300.0,
+          "total_seconds": 307.4,
+          "num_steps": 3833,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1040,
+          "seed": 1,
+          "device": "cpu"
+        }
+      ]
+    },
+    {
+      "exp": "exp_003",
+      "status": "discard",
+      "title": "4 global views of 64 images instead of 2 of 128",
+      "hypothesis": "More views per image give a less noisy target embedding for the same number of crops per step.",
+      "cost_usd": null,
+      "runs": [
+        {
+          "val_acc": 0.6481,
+          "train_loss": 0.09911,
+          "train_seconds": 300.0,
+          "total_seconds": 306.0,
+          "num_steps": 3821,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1045,
+          "seed": 0,
+          "device": "cpu"
+        },
+        {
+          "val_acc": 0.6371,
+          "train_loss": 0.10233,
+          "train_seconds": 300.0,
+          "total_seconds": 307.9,
+          "num_steps": 3685,
+          "encoder_params_k": 307.4,
+          "peak_memory_mb": 1018,
+          "seed": 1,
+          "device": "cpu"
+        }
+      ]
+    },
+    {
+      "exp": "exp_004",
+      "status": "keep",
+      "title": "width 48 instead of 32",
+      "hypothesis": "The gain from capacity may outweigh the loss in steps; at 32 the curve flattens near the end.",
+      "cost_usd": null,
+      "runs": [
+        {
+          "val_acc": 0.6618,
+          "train_loss": 0.09454,
+          "train_seconds": 300.1,
+          "total_seconds": 314.7,
+          "num_steps": 2677,
+          "encoder_params_k": 689.9,
+          "peak_memory_mb": 1112,
+          "seed": 0,
+          "device": "cpu"
+        },
+        {
+          "val_acc": 0.6477,
+          "train_loss": 0.10128,
+          "train_seconds": 300.0,
+          "total_seconds": 312.1,
+          "num_steps": 2542,
+          "encoder_params_k": 689.9,
+          "peak_memory_mb": 1102,
+          "seed": 1,
+          "device": "cpu"
+        }
+      ]
+    }
+  ]
+}

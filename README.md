@@ -7,6 +7,11 @@ is kept only if it is better. Then it starts over.
 The score is the accuracy of a **linear probe on frozen features** on CIFAR-10. The encoder is
 trained without labels. The baseline is [LeJEPA](https://arxiv.org/abs/2511.08544) on a small ResNet.
 
+New to JEPAs? [`docs/index.html`](docs/index.html) explains the method and this setup with interactive
+figures. Open it in a browser, no server needed. `tools/record_explainer.py` recorded the training runs it shows.
+
+What to do next, starting with the first GPU run: [`TODO.md`](TODO.md).
+
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/). Runs on CPU or one NVIDIA GPU, picked automatically.
@@ -47,9 +52,98 @@ uv run loop.py --tag dec22-api --agent api --experiments 10
 uv run loop.py --tag dec22 --proposal my_train.py --title "wider stem"
 ```
 
-A stopped loop resumes with the same command. Everything is in `runs/<tag>/`: `results.tsv` lists
-all experiments, `exp_NNN/` holds the code and logs of each, `best/train.py` is the current best.
-To adopt it, copy it over `train.py`.
+## Train on a Modal GPU with a hard spending limit
+
+The agent runs on your machine, only the training runs on [Modal](https://modal.com). There are two
+independent brakes. Set the first one before the first run:
+
+1. **Modal's own cap.** Create an account, then set a Workspace budget at
+   [Usage & Billing](https://modal.com/settings/usage). Modal calls it the
+   [hard outer cap](https://modal.com/docs/guide/budgets) and counts usage before credits. The
+   Starter plan includes $30 of credits a month, so a $30 budget should cost you nothing. Your
+   workspace has to be used for nothing else for that to hold.
+2. **The loop's limit**, `--max-usd`, required with `--modal`. It covers all tags of a calendar
+   month. Every run is booked at its worst case before it starts and corrected to its real length
+   afterwards. If the next step could pass the limit, the loop stops before asking the agent.
+
+```bash
+uv run modal setup                                                     # log in, once
+uv run tools/gpu_bench.py --max-usd 2                                  # which GPU and model size, well under $1
+uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # baseline with 10 seeds, about $1: noise
+uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10 --resume   # with the agent
+```
+
+An L4 with 2 CPU cores and 8 GB of memory costs about $0.90 per hour, so a 5-minute run is roughly
+$0.10 including startup and the probe. The worst case booked per run is $0.38: every run has a hard
+time limit, no retries, one container at a time, and a container without work stops after 10 seconds. Modal also bills for
+building the image, once per change of the dependencies. The spending record is
+`runs/modal_spend.json`; deleting it resets the loop's limit, not Modal's.
+
+### Getting the most out of the paid time
+
+- **No GPU while the agent thinks.** A container only runs during training runs.
+- **One start per experiment.** All seeds of one experiment share a container, so only the first pays
+  for the start. The next experiment gets a fresh one and cannot find leftovers of the last.
+- **No waiting for the CPU.** All images are in GPU memory and augmented there. The CPU queues up to two
+  steps ahead, and losses are fetched every 50 steps or 5 seconds instead of after each step.
+- **A model that fills the GPU.** `train.py` is sized for a CPU and will leave a GPU mostly unused. Run
+  `tools/gpu_bench.py` first: it compares model and batch sizes on L4 and A10 by speed, GPU use and
+  images per dollar. Save the settings you pick as a copy of `train.py` and start the loop with
+  `--baseline my_gpu_train.py`. The agent can go on from there.
+- **Numbers for every run.** `gpu_util` is the share of time the GPU did anything, `gpu_power` its power
+  draw as a share of the limit, which says more about how much of it was used. Both are in
+  `results.tsv` for the agent. At the end the loop prints how much of the paid time was training.
+
+Several runs at once on one GPU would also raise its use, but each would then get less training in its
+5 minutes, and the result would depend on its neighbours. A larger model uses the GPU without that.
+
+The container has no network and no credentials, so the agent's code is better isolated there than
+on your own machine.
+
+## How a run is stored
+
+Everything is in `runs/<tag>/`. `runs.json` records every experiment: title, hypothesis, status and
+the full result of each seed. `exp_NNN/` holds the code and logs, `best/train.py` is the current
+best; to adopt it, copy it over `train.py`. `results.tsv` is a summary for reading, rewritten from
+`runs.json`.
+
+### Resume a stopped loop
+
+```bash
+uv run loop.py --tag dec22 --resume --experiments 10
+```
+
+The record is saved when the agent's proposal arrives and after every training run. So after Ctrl-C,
+a crash, a usage limit or the spending limit, `--resume` first finishes the experiment that was
+under way: its code is reused without asking the agent again, and finished seeds are not repeated.
+Only the training run that was cut off starts over. `--experiments` counts new ones on top.
+
+Without `--resume` an existing tag is refused. Use the same settings (`--modal`, `--budget`, ...) as
+before, because scores would not be comparable otherwise. `--proposal` always adds to an existing tag.
+
+## See what worked
+
+**[`LEADERBOARD.md`](LEADERBOARD.md)** is rewritten after every experiment. It has the top 10, a table of
+what worked with the gain of each change, a table of what did not (worse, no clear difference, gain
+gone on recheck, crashed, rejected), and the progress of each run. Gains are measured against the best version at that time.
+Only the baseline and ideas with all 4 confirmation seeds are ranked, and only against runs on the same hardware with the
+same time budget. `runs/` is not in git, so to share a run, copy its record first:
+
+```bash
+uv run leaderboard.py --publish dec22      # runs/dec22 to results/dec22, then commit both
+```
+
+**MLflow**, optional and local, for loss curves, comparing runs and the code diff of each change:
+
+```bash
+uv run --extra mlflow loop.py --tag dec22 --mlflow       # log while the loop runs, also with --modal
+uv run --extra mlflow tracking.py --tag dec22            # or add an existing run afterwards
+MLFLOW_DISABLE_TELEMETRY=true uv run --extra mlflow mlflow ui --backend-store-uri sqlite:///runs/mlflow.db
+```
+
+Then open http://127.0.0.1:5000 and switch to "Model training" at the top left. In the run table, add the columns `val_acc`, `gain` and `verdict`.
+An experiment appears when it is finished. MLflow is only a view: if it fails, the loop goes on, and
+the next upload fills the gaps.
 
 ## What is fixed and what is free
 
@@ -59,7 +153,10 @@ To adopt it, copy it over `train.py`.
 | `run.py` | trains and scores one version of `train.py` | nobody |
 | `train.py` | architecture, objective, optimizer, schedule, batch size, number of views | the agent |
 | `program.md` | instructions for the agent | you |
-| `loop.py`, `agents.py` | keep or drop decision, the two ways to call Claude | you |
+| `loop.py`, `agents.py` | the research loop, the two ways to call Claude | you |
+| `decide.py` | when a change is kept, dropped or rechecked | you |
+| `leaderboard.py`, `tracking.py` | leaderboard and local MLflow | you |
+| `modal_runner.py` | GPU runs on Modal and the spending limit | you |
 
 - **Data.** 40k training images without labels, 10k validation images for all decisions. The 10k
   official test images are only touched by `run.py --split test`. Use that once, at the end.
@@ -67,14 +164,54 @@ To adopt it, copy it over `train.py`.
   (32x32) and local (16x16) views it wants, not how they are drawn.
 - **Probe.** Logistic regression on standardized features, solved with L-BFGS, no tuning and no
   seed. At most 512 features, so width alone cannot buy score.
-- **Decision.** Seed 0 screens a change. If it beats the mean of the current best, seed 1 runs
-  too, and the mean has to win by 0.01. Three seeds of the baseline spread over 0.0146, so smaller
-  gains cannot be told from luck with two seeds.
+- **Decision.** A change is kept if its average over fresh seeds is higher than that of the best, see below.
 - **Wall clock is part of the task.** Scores are only comparable on the same hardware with
   nothing else running. The loop refuses to mix settings within one tag.
 - **Safety.** The agent has file tools in a throwaway directory and no shell. The loop rejects
   code that imports other modules, reads files or reaches into the task object. That stops
   shortcuts, but it is not a sandbox: `train.py` runs with your user's rights.
+
+## When a change is kept
+
+New ideas and the current best are treated alike: the higher average wins. The rule is in `decide.py`:
+
+1. **Measure.** The baseline runs with 10 seeds (`--baseline-seeds`). Their standard deviation is the
+   noise of one seed.
+2. **Screen.** An idea gets one seed. It is dropped if that does not reach the average of the current best.
+3. **Confirm.** Otherwise it gets 4 fresh seeds. If their average is above that of the best, it is the new
+   best. It is dropped before that if the fresh seeds average more than half a standard error below. The first seed does not count, because it had to be high enough to get here.
+4. **Recheck.** After every 5 further experiments (`--recheck-every`) the best gets 2 new seeds, at most
+   twice. They count towards its average. If that is no longer above the average of the version it
+   replaced, that version is the best again.
+
+This keeps some changes that do nothing, in return for finding more small gains. From
+`uv run tools/simulate_keep_rule.py --sd 0.77`, the noise of the three CPU baseline runs:
+
+| True gain of an idea | Kept | Runs per idea |
+|---|---|---|
+| -1 point | 1% | 1.2 |
+| -0.5 points | 7% | 1.6 |
+| none | 25% | 2.5 |
+| +0.5 points | 56% | 3.5 |
+| +1 point | 81% | 4.3 |
+
+Two settings in `decide.py` control how fast ideas are dropped: `SCREEN_SE` is how far below the best the
+first seed may be, `STOP_SE` ends the confirmation early. A more patient rule finds more of the small
+gains (78% at +0.5 points) but tries fewer ideas for the same money. Simulated true gain in points
+after 200 training runs, for three guesses at how good the agent's ideas are:
+
+| Rule | Many good ideas | Some | Few |
+|---|---|---|---|
+| as set (`SCREEN_SE = 0`, `STOP_SE = 0.5`) | 20.3 | 7.2 | 2.0 |
+| `SCREEN_SE = 1`, `STOP_SE = 1` | 16.8 | 5.9 | 1.7 |
+| `SCREEN_SE = 1`, `STOP_SE = None` | 14.4 | 4.7 | 1.4 |
+
+Compare the rows, not the absolute numbers: they rest on made-up ideas whose gains simply add up. If
+asking the agent costs as much as several runs (`--idea-cost`), the rules come closer together. The
+score of the best is too high by about 0.2 to 0.5 points in these simulations, because winners
+are partly lucky. The test set gives the honest number at the end.
+
+After the baseline of a real run, use `--tag gpu1` instead of `--sd` for the noise measured there.
 
 ## Why the probe and not the LeJEPA loss
 
@@ -96,7 +233,8 @@ the numbers as an indication. Data: [`results/loss_vs_probe.tsv`](results/loss_v
 
 ## Dry run on CPU
 
-One pass of the loop on 4 cores (Xeon 2.3 GHz with AMX), 5 minutes per run. The four changes were
+One pass of the loop on 4 cores (Xeon 2.3 GHz with AMX), 5 minutes per run. This was
+decided by an earlier rule: two seeds, both counted, and a gain of 0.01. The four changes were
 written by Claude Opus 5.6 in the session that built this repository and went in through
 `--proposal`, so this tests the harness and the decision rule. It is not yet an autonomous run.
 
@@ -122,7 +260,8 @@ first real run starts from scratch; the best version is
 
 ## Moving to a GPU
 
-The code picks CUDA by itself, but it has not been run on a GPU yet. The baseline is sized for a
+Neither CUDA nor the Modal connection has been run for real yet. The tests cover the spending limit
+and the code that runs in the container, but not Modal itself. The baseline is sized for a
 CPU, so start with something like `--set WIDTH=64 --set STEM_STRIDE=1 --set BLOCKS=2` and make the
 version that works the new `train.py` before starting a loop. For scale, EB-JEPA reports 91% on
 CIFAR-10 with a ResNet-18 after 300 epochs.
