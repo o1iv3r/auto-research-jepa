@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import agents
+import decide
 import leaderboard
 import loop
 import modal_runner
@@ -120,45 +121,76 @@ def make_loop(tmp_path, monkeypatch):
         """scores: {code marker: [score per seed or None]}; proposals: list of code strings."""
         args = SimpleNamespace(
             tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
-            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume, mlflow=False,
+            baseline_seeds=3, recheck_every=100, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume, mlflow=False,
         )
-        queue = iter(proposals)
+        queue, ran = iter(proposals), []
         monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))
         lp = loop.Loop(args)
 
         def experiment(exp_dir, seed):
+            ran.append((exp_dir.name, seed))
             code = (exp_dir / "train.py").read_text()
             marker = code.rsplit("# ", 1)[-1].strip() if code != TRAIN_PY else "base"
             acc = scores[marker][seed]
             return None if acc is None else {
                 "val_acc": acc, "train_loss": 1.0, "num_steps": 10, "encoder_params_k": 5.0}
 
-        lp.experiment = experiment
+        lp.experiment, lp.ran = experiment, ran
         return lp
 
     return build
 
 
-def test_loop_keeps_only_real_improvements(make_loop):
+BASE = [0.50, 0.51, 0.49]   # mean 0.50, standard deviation 0.01
+GOOD = [0.54, 0.53, 0.53, 0.53, 0.53]
+
+
+def candidates(*names):
+    return [TRAIN_PY + f"# {n}\n" for n in names]
+
+
+def test_loop_spends_seeds_only_on_promising_ideas(make_loop):
     scores = {
-        "base": [0.50, 0.50], "lucky": [0.52, 0.49], "worse": [0.49, 0.99],
-        "crash": [None, None], "good": [0.55, 0.53],
+        "base": BASE, "worse": [0.49], "lucky": [0.60, 0.48], "small": [0.52, 0.51, 0.50, 0.51, 0.50],
+        "crash": [None], "good": GOOD,
     }
-    codes = [TRAIN_PY + f"# {m}\n" for m in ("lucky", "worse", "crash", "good")] + [TRAIN_PY + "import os\n"]
-    lp = make_loop(scores, codes)
+    lp = make_loop(scores, candidates("worse", "lucky", "small", "crash", "good") + [TRAIN_PY + "import os\n"])
     lp.run()
-    assert [e["status"] for e in lp.experiments] == ["baseline", "discard", "discard", "crash", "keep", "rejected"]
-    assert [len(e["runs"]) for e in lp.experiments] == [2, 2, 1, 0, 2, 0]
-    assert lp.state["best"] == "exp_004" and lp.best_scores() == [0.55, 0.53]
+    assert lp.state["noise_sd"] == pytest.approx(0.01)
+    assert [e["status"] for e in lp.experiments] == [
+        "baseline", "discard", "discard", "discard", "crash", "keep", "rejected"]
+    assert [len(e["runs"]) for e in lp.experiments] == [3, 1, 2, 5, 0, 5, 0]
+    # The screening score 0.54 is not part of the result.
+    assert lp.state["best"] == "exp_005" and lp.best_scores() == [0.53] * 4
+    assert lp.experiments[5]["gain"] == pytest.approx(0.03)
     assert (lp.best_dir / "train.py").read_text().endswith("# good\n")
 
 
+@pytest.mark.parametrize("later, status, best, seeds", [
+    ([0.53, 0.52, 0.53, 0.52], "keep", "exp_001", 9),        # holds up: two rounds, then left alone
+    ([0.49, 0.50], "dropped", "exp_000", 7),                 # was luck
+    ([0.56, 0.52, 0.45, 0.46], "dropped", "exp_000", 9),     # all recheck seeds count, not only the last
+    ([None, None], "dropped", "exp_000", 5),                 # fails twice
+])
+def test_kept_changes_are_rechecked(make_loop, later, status, best, seeds):
+    scores = {"base": BASE, "good": GOOD + later, **{f"bad{i}": [0.4] for i in range(9)}}
+    lp = make_loop(scores, candidates("good", *(f"bad{i}" for i in range(9))))
+    lp.args.recheck_every = lp.config["recheck_every"] = 2
+    lp.run()
+    entry = lp.experiments[1]
+    assert (entry["status"], lp.state["best"], len(entry["runs"])) == (status, best, seeds)
+    kept_code = "# good\n" if best == "exp_001" else TRAIN_PY[-20:]
+    assert (lp.best_dir / "train.py").read_text().endswith(kept_code)
+    if status == "dropped" and seeds > 5:
+        assert lp.experiments[-1]["parent"] == "exp_000"
+
+
 def test_resume_is_explicit_and_needs_the_same_settings(make_loop):
-    scores = {"base": [0.5, 0.5], "a": [0.4, 0.4]}
-    make_loop(scores, [TRAIN_PY + "# a\n"]).run()
+    scores = {"base": BASE, "a": [0.4]}
+    make_loop(scores, candidates("a")).run()
     with pytest.raises(SystemExit, match="--resume"):
         make_loop(scores, []).run()
-    again = make_loop(scores, [TRAIN_PY + "# a\n"], resume=True)
+    again = make_loop(scores, candidates("a"), resume=True)
     again.run()
     assert [e["exp"] for e in again.experiments] == ["exp_000", "exp_001", "exp_002"]
     other = make_loop(scores, [], resume=True)
@@ -167,40 +199,55 @@ def test_resume_is_explicit_and_needs_the_same_settings(make_loop):
         other.run()
 
 
-@pytest.mark.parametrize("stop_at", range(4))
+# Training runs: 3 baseline, 5 for `good`, 1 for each `bad`, and a recheck of `good` in between.
+WHOLE = [("exp_000", i) for i in range(3)] + [("exp_001", i) for i in range(5)] + [
+    ("exp_002", 0), ("exp_001", 5), ("exp_001", 6), ("exp_003", 0)]
+
+
+@pytest.mark.parametrize("stop_at", range(len(WHOLE)))
 def test_interrupted_loop_ends_like_an_uninterrupted_one(make_loop, stop_at):
-    """Stop during any of the four training runs: nothing finished is repeated or asked again."""
-    scores = {"base": [0.50, 0.50], "good": [0.55, 0.53]}
-    lp = make_loop(scores, [TRAIN_PY + "# good\n"])
-    ran, train_one = [], lp.experiment
+    """Stop during any training run: nothing finished is repeated and no proposal is asked for twice."""
+    scores = {"base": BASE, "good": GOOD + [0.53, 0.53], "bad": [0.4], "bad2": [0.4]}
+    names = ["good", "bad", "bad2"]
+
+    def build(names, resume):
+        lp = make_loop(scores, candidates(*names), resume=resume)
+        lp.args.recheck_every = lp.config["recheck_every"] = 1
+        return lp
+
+    lp = build(names, False)
+    train_one = lp.experiment
 
     def interrupted(exp_dir, seed):
-        if len(ran) == stop_at:
+        if len(lp.ran) == stop_at:
             raise KeyboardInterrupt
-        ran.append((exp_dir.name, seed))
         return train_one(exp_dir, seed)
 
     lp.experiment = interrupted
     with pytest.raises(KeyboardInterrupt):
         lp.run()
-
-    # Stopped in the baseline: the agent was not asked yet. Later: its proposal is on record.
-    again = make_loop(scores, [TRAIN_PY + "# good\n"] if stop_at < 2 else [], resume=True)
-    train_again = again.experiment
-    again.experiment = lambda exp_dir, seed: ran.append((exp_dir.name, seed)) or train_again(exp_dir, seed)
+    asked = len(lp.experiments) - 1
+    again = build(names[asked:], True)
     again.run()
-    assert ran == [("exp_000", 0), ("exp_000", 1), ("exp_001", 0), ("exp_001", 1)]
-    assert [e["status"] for e in again.experiments] == ["baseline", "keep"]
-    assert (again.best_dir / "train.py").read_text().endswith("# good\n")
+    assert lp.ran + again.ran == WHOLE
+    assert [e["status"] for e in again.experiments] == ["baseline", "keep", "discard", "discard"]
     assert json.loads(again.record_path.read_text()) == again.state
 
 
-def test_a_crashed_baseline_is_not_kept(make_loop, tmp_path):
+def test_a_crashed_baseline_is_not_kept(make_loop):
     with pytest.raises(SystemExit, match="baseline crashed"):
-        make_loop({"base": [None]}, []).run()
-    lp = make_loop({"base": [0.5, 0.5]}, [], resume=True)
+        make_loop({"base": [0.5, None]}, []).run()
+    lp = make_loop({"base": BASE}, [], resume=True)
     lp.run()
     assert [e["status"] for e in lp.experiments] == ["baseline"]
+
+
+def test_keep_threshold_scales_with_the_noise():
+    best = [0.5] * 10
+    fresh = [0.508] * decide.CONFIRM_SEEDS
+    assert decide.confirm(fresh, best, sd=0.005) == "keep"
+    assert decide.confirm(fresh, best, sd=0.02) == "discard"
+    assert decide.confirm(fresh[:-1], best, sd=0.005) == "more"
 
 
 # --- agent backends, against local stand-ins --------------------------------
@@ -355,9 +402,9 @@ def test_limit_counts_across_restarts_but_only_this_month(runner):
 
 
 def test_loop_stops_before_asking_the_agent_when_money_is_short(make_loop, runner):
-    lp = make_loop({"base": [0.5, 0.5]}, [TRAIN_PY + "# a\n"])
+    lp = make_loop({"base": BASE}, candidates("a"))
     lp.modal = runner
-    runner.ledger.max_usd = 1.5 * runner.worst_case   # enough for one seed, not for two
+    runner.ledger.max_usd = (decide.CONFIRM_SEEDS + 0.5) * runner.worst_case   # one seed short
     with pytest.raises(modal_runner.RunnerError):
         lp.run()
     assert [e["exp"] for e in lp.experiments] == ["exp_000"]
@@ -381,11 +428,8 @@ def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
 
 @pytest.fixture
 def finished_loop(make_loop):
-    scores = {
-        "base": [0.50, 0.50], "good": [0.55, 0.53], "noise": [0.545, 0.54], "bad": [0.30, 0.30], "crash": [None],
-    }
-    codes = [TRAIN_PY + f"# {m}\n" for m in ("good", "noise", "bad", "crash")] + [TRAIN_PY + "import os\n"]
-    lp = make_loop(scores, codes)
+    scores = {"base": BASE, "good": GOOD, "noise": [0.525], "bad": [0.30], "crash": [None]}
+    lp = make_loop(scores, candidates("good", "noise", "bad", "crash") + [TRAIN_PY + "import os\n"])
     lp.run()
     return lp
 
@@ -395,14 +439,14 @@ def test_judge_compares_with_the_best_at_that_time(finished_loop):
     assert [e["verdict"] for e in judged.values()] == [
         "baseline", "kept", "no clear difference", "worse", "crashed", "rejected before training"]
     assert [e["parent"] for e in judged.values()] == [None, "exp_000"] + ["exp_001"] * 4
-    assert judged["exp_001"]["gain"] == pytest.approx(0.04)
-    assert judged["exp_003"]["gain"] == pytest.approx(-0.24)
+    assert judged["exp_001"]["gain"] == pytest.approx(0.03)
+    assert judged["exp_003"]["gain"] == pytest.approx(-0.23)
 
 
 def test_leaderboard_shows_every_experiment_but_ranks_only_complete_ones(finished_loop, tmp_path):
     text = (tmp_path / "LEADERBOARD.md").read_text()   # written by the loop itself
     top, rest = text.split("### What worked")
-    assert "| 1 | 54.25 |" in top and "| 3 | 50.00 |" in top and "| 4 |" not in top
+    assert "| 1 | 53.00 | 0.50 | 4 |" in top and "| 2 | 50.00 | 0.58 | 3 |" in top and "\n| 3 |" not in top
     assert all(f"t/exp_00{i}" in rest for i in range(1, 6))
 
 
@@ -417,11 +461,22 @@ def test_mlflow_gets_each_experiment_once(finished_loop, tmp_path):
     (finished_loop.dir / "exp_001" / "seed0.log").write_text("step     50     2.0s  loss 0.5000\nstep    100     4.0s  loss 0.2500\n")
     assert tracking.sync("t", tmp_path) == 6
     assert tracking.sync("t", tmp_path) == 0
+    entry = finished_loop.experiments[1]
+    entry["runs"].append({**entry["runs"][-1], "role": "recheck"})
+    finished_loop.save()
+    assert tracking.sync("t", tmp_path) == 1   # more seeds: replaced, not duplicated
     client = mlflow.MlflowClient(tracking_uri=f"sqlite:///{tmp_path / 'runs' / 'mlflow.db'}")
     runs = {r.data.tags["exp"]: r for r in client.search_runs([client.get_experiment_by_name("t").experiment_id])}
     good = runs["exp_001"]
-    assert good.data.metrics["val_acc"] == pytest.approx(0.54) and good.data.params["built_on"] == "exp_000"
+    assert good.data.metrics["val_acc"] == pytest.approx(0.53) and good.data.params["built_on"] == "exp_000"
     curve = client.get_metric_history(good.info.run_id, "seed0/loss")
     assert [(m.step, m.value) for m in curve] == [(50, 0.5), (100, 0.25)]
     assert {f.path for f in client.list_artifacts(good.info.run_id)} == {"train.py", "change.diff", "seed0.log"}
     assert runs["exp_004"].info.status == "FAILED"
+
+
+def test_records_of_the_old_rule_are_still_readable():
+    state = json.loads((ROOT / "results" / "dryrun-cpu" / "runs.json").read_text())
+    judged = leaderboard.judge(state)
+    assert [e["verdict"] for e in judged] == ["baseline", "no clear difference", "kept", "no clear difference", "kept"]
+    assert sum(e["complete"] for e in judged) == 4
