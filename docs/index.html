@@ -81,7 +81,7 @@ pre{overflow-x:auto;background:var(--panel);padding:14px 16px;margin:0 0 8px;fon
 .cmd{margin:0 0 22px;font:16px/1.5 var(--ui)}.cmd p{margin:0 0 8px}
 #tip{position:fixed;z-index:9;pointer-events:none;background:var(--act);color:var(--on);font:14px/1.4 var(--ui);padding:6px 10px;border-radius:4px;max-width:240px;display:none}
 svg text{font:14px var(--ui);fill:var(--soft)}svg .s{fill:var(--ink);font-weight:600}
-.flow{stroke-dasharray:3 9;stroke-linecap:round;animation:f 1s linear infinite}@keyframes f{to{stroke-dashoffset:-12}}
+.flow{stroke-dasharray:3 9;stroke-linecap:round;animation:f 1s linear infinite paused}.run .flow{animation-play-state:running}@keyframes f{to{stroke-dashoffset:-12}}
 ol.ref{font-size:16px;padding-left:22px}
 footer{padding-block:40px 64px}
 @media(max-width:760px){.hero .top,.cols{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.steps div{min-height:0;padding:10px 14px}.cols ul{margin-bottom:24px}body{font-size:17px}}
@@ -110,7 +110,7 @@ footer{padding-block:40px 64px}
 <h2 id="idea">1. What a JEPA is</h2>
 <p>Suppose you want a network to learn from unlabelled photos. One way is to hide part of a photo and ask for the missing pixels. That works, but much of the effort goes into detail that hardly matters, such as the exact texture of grass.</p>
 <p>A JEPA moves the prediction into the space of representations. An encoder turns each input into a list of numbers, its <i>embedding</i>, and the task is to predict the embedding of one part or version of an input from another. Whatever is unpredictable and irrelevant can simply be left out of the embedding.<sup><a href="#r1">1</a>,<a href="#r2">2</a></sup></p></div>
-<figure><div class="panel"><fieldset class="seg" aria-label="Architecture" id="arch"><label><input type="radio" name="ar" id="ar0" value="0">Reconstruct pixels</label><label><input type="radio" name="ar" id="ar1" value="1" checked>JEPA</label><label><input type="radio" name="ar" id="ar2" value="2">JEPA in this project</label></fieldset>
+<figure><div class="panel"><div class="ctl"><button class="go" id="arPlay">Play</button><fieldset class="seg" aria-label="Architecture" id="arch"><label><input type="radio" name="ar" id="ar0" value="0">Reconstruct pixels</label><label><input type="radio" name="ar" id="ar1" value="1" checked>JEPA</label><label><input type="radio" name="ar" id="ar2" value="2">JEPA in this project</label></fieldset></div>
 <div class="scroll"><svg id="archSvg" viewBox="0 0 860 282" style="min-width:640px;margin-top:14px" role="img" aria-label="Diagram of the selected architecture"></svg></div></div><figcaption id="archCap"></figcaption></figure>
 <div class="col"><p>This project uses <b>LeJEPA</b>, by Balestriero and LeCun.<sup><a href="#r3">3</a></sup> It is a very plain JEPA. There is no separate predictor network and no second “teacher” encoder. Several versions of a photo go through the same encoder, and each embedding is pulled towards their average.</p>
 <details class="math"><summary>Maths: the prediction objective</summary><div><p>In a general JEPA, an encoder \(f_\theta\) embeds the context \(x\), a target encoder \(f_\xi\) embeds the target \(y\), and a predictor \(p_\phi\) maps one to the other. It may also be told where the target lies, \(c\):</p>$$\mathcal L_{\text{pred}}=\bigl\lVert\, p_\phi\bigl(f_\theta(x),\,c\bigr)-f_\xi(y)\,\bigr\rVert^2$$<p>A pixel model would instead compare a decoded image with \(y\) itself. Because the error here is measured after \(f_\xi\), details of \(y\) that the encoder ignores cost nothing.</p><p>LeJEPA drops \(p_\phi\) and \(f_\xi\). View \(v\) of image \(i\) passes through the encoder \(f\) and projector \(g\), giving \(z_{v,i}=g(f(x_{v,i}))\in\mathbb R^{D}\). The prediction for every view is the mean of the \(V_g\) global views:</p>$$\bar z_i=\frac1{V_g}\sum_{v=1}^{V_g} z_{v,i},\qquad \mathcal L_{\text{inv}}=\frac1{VBD}\sum_{v=1}^{V}\sum_{i=1}^{B}\bigl\lVert z_{v,i}-\bar z_i\bigr\rVert^2$$<p>The baseline has \(V=V_g=2\) views, \(B=128\) images per step and \(D=64\). With two views this is just their squared distance, \(\mathcal L_{\text{inv}}=\frac1{4BD}\sum_i\lVert z_{1,i}-z_{2,i}\rVert^2\).</p></div></details>
@@ -123,8 +123,8 @@ footer{padding-block:40px 64px}
 <p>“Give both views the same embedding” has a perfect and useless solution: give <i>every</i> image the same embedding. The prediction error is then zero and nothing has been learned. This is <b>collapse</b>, and every JEPA needs something that prevents it.</p>
 <p>LeJEPA adds a second term to the loss. It asks for the embeddings, taken together, to be spread out like a round Gaussian cloud:</p>
 <p class="eq">loss = (1 − <i>λ</i>) · <u class="u1">distance between views</u> + <i>λ</i> · <u class="u2">distance from a Gaussian</u></p>
-<p>Below, a tiny JEPA trains live in your browser. Its “images” are points in the plane and a view is a point with a little noise. Set <i>λ</i> to 0 and watch the right side fall into a single dot. Then raise it again.</p></div>
-<figure><div class="panel"><div class="ctl"><button class="go" id="toyPlay">Pause</button><button id="toyReset">Start over</button><label class="grow"><span>Weight of the Gaussian term</span><output id="toyLo"></output><input type="range" id="toyL" min="0" max="6" step="1" value="3"></label></div>
+<p>Below, a tiny JEPA trains live in your browser once you press Play. Its “images” are points in the plane and a view is a point with a little noise. Let it run, set <i>λ</i> to 0 and watch the right side fall into a single dot. Then raise it again.</p></div>
+<figure><div class="panel"><div class="ctl"><button class="go" id="toyPlay">Play</button><button id="toyReset">Start over</button><label class="grow"><span>Weight of the Gaussian term</span><output id="toyLo"></output><input type="range" id="toyL" min="0" max="6" step="1" value="3"></label></div>
 <div class="two"><div><h3>Input</h3><canvas id="toyIn" role="img" aria-label="Three curved arms of points"></canvas></div><div><h3>Embedding</h3><canvas id="toyOut" role="img" aria-label="Where the small network puts the points"></canvas></div></div>
 <div class="out" id="toyStat" aria-live="off"></div></div>
 <figcaption>A 2-48-48-2 network trained with Adam on the loss above. Each short line joins two views of one point. The rings mark one and two standard deviations of the target. Colours are for you; the network does not see them.</figcaption></figure>
@@ -207,7 +207,7 @@ uv run run.py --target 0.60</pre></div>
 <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.22/dist/contrib/auto-render.min.js" onload="document.querySelectorAll('.math').forEach(d=>renderMathInElement(d,{throwOnError:false,delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}]}))"></script>
 <script>
 {
-const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const $=i=>document.getElementById(i);
 const pct=x=>(100*x).toFixed(1)+'%',clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const stat=(el,rows)=>el.innerHTML=rows.map(r=>`<div><b>${r[1]}</b>${r[0]}</div>`).join('');
 let seed=7;const rnd=()=>{seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
@@ -264,7 +264,7 @@ sheetReady.then(()=>{figure($('map'),drawMap);newViews();drawArch();
   $('mapPlay').onclick=()=>mp.on?mp.set(false):start();
   $('mapT').oninput=()=>{mp.set(false);pos=+$('mapT').value;drawMap()};
   for(const r of['runA','runB'])$(r).onchange=()=>{run=$(r).value;drawMap()};
-  if(!calm)setTimeout(start,900)});
+});
 
 /* Architectures */
 const caps=['Reconstruction: the network sees one part and has to paint the rest. The error is measured in pixels.','JEPA in general: a predictor guesses the embedding of the target from the embedding of the context. The error is measured between embeddings, and no picture is ever produced. In I-JEPA the context and target are different blocks of one image.','LeJEPA as used here: both views pass through one shared encoder and a small projector, and are pulled towards their mean. A second term keeps the whole batch spread out. Only the encoder’s output is kept for later use.'];
@@ -280,6 +280,7 @@ function drawArch(){const m=+document.querySelector('[name=ar]:checked').value,b
   const part=(id,x,y,w,h,hide)=>{const c=document.createElement('canvas');c.width=c.height=32;const g=c.getContext('2d'),i=PICK;g.imageSmoothingEnabled=false;g.drawImage(sheet,(i%R.columns)*32+x,Math.floor(i/R.columns)*32+y,w,h,0,0,32,32);if(hide){g.fillStyle='#8a8a90';g.fillRect(...hide)}$(id).setAttribute('href',c.toDataURL())};
   if(m===0){part('p0',0,0,32,32,[14,8,18,16]);part('p1',0,0,32,32)}else{part('p0',0,2,22,22);part('p1',9,6,23,23)}}
 document.querySelectorAll('[name=ar]').forEach(r=>r.onchange=drawArch);
+$('arPlay').onclick=()=>{$('arPlay').textContent=$('archSvg').classList.toggle('run')?'Pause':'Play'};
 
 /* Views, following random_view() in prepare.py */
 let vi=PICK;
@@ -329,8 +330,8 @@ function drawToy(){const n=data.length,X=new Float64Array(4*n);for(let v=0;v<2;v
   let m=[0,0],q=0;for(let i=0;i<2*n;i++){m[0]+=Z[2*i]/2/n;m[1]+=Z[2*i+1]/2/n}for(let i=0;i<2*n;i++)q+=((Z[2*i]-m[0])**2+(Z[2*i+1]-m[1])**2)/4/n;
   stat($('toyStat'),[['steps',toyN],['distance between views',toyLoss[0].toFixed(3)],['distance from a Gaussian',toyLoss[1].toFixed(2)],['spread of the embeddings (target 1)',Math.sqrt(q).toFixed(2)]]);$('toyLo').textContent='λ = '+LAM[+$('toyL').value]}
 toyStart();for(let i=0;i<150;i++)toyStep();figure($('toyIn'),drawToy);figure($('toyOut'),drawToy);
-const toy=player($('toyIn'),$('toyPlay'),()=>{for(let i=0;i<4;i++)toyStep();drawToy()},!calm);
-$('toyPlay').onclick=()=>toy.set(!toy.on);$('toyReset').onclick=()=>{toyStart();drawToy()};$('toyL').oninput=()=>{drawToy();toy.set(true)};
+const toy=player($('toyIn'),$('toyPlay'),()=>{for(let i=0;i<4;i++)toyStep();drawToy()},false);
+$('toyPlay').onclick=()=>toy.set(!toy.on);$('toyReset').onclick=()=>{toyStart();drawToy()};$('toyL').oninput=drawToy;
 {const S=R.none.at(-1),F=R.sigreg.at(-1);$('realCollapse').textContent=`The real model fails in the same way. Switch the opening figure to “Without SIGReg”: after five minutes the embeddings of different photos differ by only about ${S.spread.toFixed(3)}, where the target is 1, and the probe reaches ${pct(S.acc)}. That is worse than the ${pct(R.none[0].acc)} it reached after a single training step, when the network was still practically random. With SIGReg it reaches ${pct(F.acc)}.`}
 
 /* Shadows */
