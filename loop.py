@@ -15,6 +15,7 @@ never touched; the best version is runs/<tag>/best/train.py.
 import argparse
 import ast
 import csv
+import importlib.util
 import json
 import os
 import platform
@@ -25,7 +26,9 @@ import time
 from pathlib import Path
 
 import agents
+import leaderboard
 import prepare
+import tracking
 
 ROOT = Path(__file__).resolve().parent
 COLUMNS = ["exp", "status", "val_acc", "seeds", "train_loss", "steps", "params_k", "cost_usd", "title", "hypothesis"]
@@ -110,7 +113,9 @@ class Loop:
         # runs.json is the only state. results.tsv and best/ are derived from it.
         self.record_path = self.dir / "runs.json"
         self.config = {k: getattr(args, k) for k in ("budget", "seeds", "min_delta", "device")}
-        self.state = {"config": self.config, "best": None, "experiments": []}
+        self.state = {
+            "config": self.config, "hardware": describe_hardware(args.device), "best": None, "experiments": [],
+        }
 
     @property
     def experiments(self):
@@ -166,7 +171,7 @@ class Loop:
             "--json", str(out),
         ]
         # The agent's code does not need credentials.
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE"))}
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE", "MODAL_"))}
         with log.open("w") as f:
             try:
                 code = subprocess.run(
@@ -232,6 +237,12 @@ class Loop:
             self.save()
         row = summary(entry)
         print(f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':8s} {row['title']}", flush=True)
+        leaderboard.write(ROOT)
+        if self.args.mlflow:
+            try:
+                tracking.sync(self.args.tag, ROOT)
+            except Exception as e:   # tracking must never stop the research
+                print(f"MLflow logging failed, runs.json is complete: {type(e).__name__}: {e}", flush=True)
 
     def workspace(self, exp_dir):
         """A fresh directory for the agent. Only its train.py is read back."""
@@ -251,7 +262,7 @@ class Loop:
         scores = self.best_scores()
         mean = sum(scores) / len(scores)
         return (
-            f"Hardware: {describe_hardware(self.args.device)}. Time budget: {self.args.budget:.0f}s of training.\n"
+            f"Hardware: {self.state['hardware']}. Time budget: {self.args.budget:.0f}s of training.\n"
             f"Current best: {self.state['best']} with val_acc {mean:.4f} (seeds: {scores}).\n"
             f"A change is kept if seed 0 beats that mean and it then wins by {self.args.min_delta} on the mean "
             f"of {self.args.seeds} seeds. Differences below {self.args.min_delta} are noise."
@@ -323,7 +334,10 @@ def main():
     p.add_argument("--modal", action="store_true", help="train on a Modal GPU instead of this machine")
     p.add_argument("--gpu", choices=["L4", "A10"], default="L4", help="GPU type with --modal")
     p.add_argument("--max-usd", type=float, help="with --modal: stop before this month's GPU spending passes this")
+    p.add_argument("--mlflow", action="store_true", help="also log every experiment to a local MLflow database")
     args = p.parse_args()
+    if args.mlflow and importlib.util.find_spec("mlflow") is None:
+        p.error("MLflow is not installed. Start the loop with `uv run --extra mlflow loop.py ...`")
     if args.modal:
         import modal_runner
 
