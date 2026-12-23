@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from auto_research_jepa.paths import ROOT
+from auto_research_jepa.paths import EXPERIMENT, ROOT
 
 GRID = {"LAMBDA": [0.005, 0.02, 0.08, 0.3], "LR": [2e-4, 2e-3], "WIDTH": [16, 32]}
 
@@ -38,7 +38,7 @@ def run(config, budget, jobs):
             "-m",
             "auto_research_jepa.benchmark.run",
             "--train",
-            str(ROOT / "train.py"),
+            str(EXPERIMENT / "train.py"),
             "--budget",
             str(budget),
             "--json",

@@ -18,10 +18,10 @@ Needs [uv](https://docs.astral.sh/uv/). Runs on CPU or one NVIDIA GPU, picked au
 
 ```bash
 uv sync
-uv run jepa-prepare                 # download CIFAR-10, about 145 MB
-uv run jepa-run                     # one 5-minute experiment with train.py
-uv run jepa-run --target 0.60       # speedrun: also reports the time to 60% accuracy
-uv run pytest                     # fast checks, no data or account needed
+uv run jepa-prepare                             # download CIFAR-10, about 145 MB
+uv run jepa-run                                 # one 5-minute experiment with experiment/train.py
+uv run jepa-run --target 0.60                   # speedrun: also reports the time to 60% accuracy
+uv run pytest                                   # fast checks, no data or account needed
 uv run ruff check --fix && uv run ruff format   # code style
 ```
 
@@ -52,7 +52,7 @@ uv run jepa-loop --tag dec22-api --agent api --experiments 10
 **With your own edit**, through the same rules and decision:
 
 ```bash
-uv run jepa-loop --tag dec22 --proposal my_train.py --title "wider stem"
+uv run jepa-loop --tag dec22 --proposal experiment/my_train.py --title "wider stem"
 ```
 
 ## Train on a Modal GPU with a hard spending limit
@@ -89,10 +89,10 @@ building the image, once per change of the dependencies. The spending record is
   for the start. The next experiment gets a fresh one and cannot find leftovers of the last.
 - **No waiting for the CPU.** All images are in GPU memory and augmented there. The CPU queues up to two
   steps ahead, and losses are fetched every 50 steps or 5 seconds instead of after each step.
-- **A model that fills the GPU.** `train.py` is sized for a CPU and will leave a GPU mostly unused. Run
+- **A model that fills the GPU.** `experiment/train.py` is sized for a CPU and will leave a GPU mostly unused. Run
   `tools/gpu_bench.py` first: it compares model and batch sizes on L4 and A10 by speed, GPU use and
   images per dollar. Save the settings you pick as a copy of `train.py` and start the loop with
-  `--baseline my_gpu_train.py`. The agent can go on from there.
+  `--baseline experiment/my_gpu_train.py`. The agent can go on from there.
 - **Numbers for every run.** `gpu_util` is the share of time the GPU did anything, `gpu_power` its power
   draw as a share of the limit, which says more about how much of it was used. Both are in
   `results.tsv` for the agent. At the end the loop prints how much of the paid time was training.
@@ -107,7 +107,7 @@ on your own machine.
 
 Everything is in `runs/<tag>/`. `runs.json` records every experiment: title, hypothesis, status and
 the full result of each seed. `exp_NNN/` holds the code and logs, `best/train.py` is the current
-best; to adopt it, copy it over `train.py`. `results.tsv` is a summary for reading, rewritten from
+best; to adopt it, copy it over `experiment/train.py`. `results.tsv` is a summary for reading, rewritten from
 `runs.json`.
 
 ### Resume a stopped loop
@@ -151,8 +151,9 @@ the next upload fills the gaps.
 ## What is fixed and what is free
 
 ```
-train.py                     FREE: the model and its training, the only file the agent edits
-program.md                   the agent's instructions, edited by you
+experiment/
+├── train.py                 FREE: the model and its training, the only file the agent edits
+└── program.md               the agent's instructions, edited by you
 src/auto_research_jepa/
 ├── benchmark/               FIXED: changing it makes old and new scores incomparable
 │   ├── data.py              dataset and split
@@ -276,7 +277,7 @@ Final check on the test images, one seed each:
 | best of the dry run | 0.6584 | 120 s |
 
 Time to target has a resolution of 30 seconds here, the interval between probes. An untrained
-encoder of an earlier, similar shape scored about 0.42. `train.py` is still the baseline, so the
+encoder of an earlier, similar shape scored about 0.42. `experiment/train.py` is still the baseline, so the
 first real run starts from scratch; the best version is
 [`results/dryrun-cpu/best_train.py`](results/dryrun-cpu/best_train.py).
 
@@ -285,7 +286,7 @@ first real run starts from scratch; the best version is
 Neither CUDA nor the Modal connection has been run for real yet. The tests cover the spending limit
 and the code that runs in the container, but not Modal itself. The baseline is sized for a
 CPU, so start with something like `--set WIDTH=64 --set STEM_STRIDE=1 --set BLOCKS=2` and make the
-version that works the new `train.py` before starting a loop. For scale, EB-JEPA reports 91% on
+version that works the new `experiment/train.py` before starting a loop. For scale, EB-JEPA reports 91% on
 CIFAR-10 with a ResNet-18 after 300 epochs.
 
 ## Credits

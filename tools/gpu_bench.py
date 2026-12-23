@@ -15,7 +15,7 @@ from pathlib import Path
 
 from auto_research_jepa.cloud import modal_runner
 from auto_research_jepa.cloud.ledger import LEDGER_PATH, Ledger, RunnerError
-from auto_research_jepa.paths import ROOT
+from auto_research_jepa.paths import EXPERIMENT
 
 CONFIGS = [  # settings of train.py, from the CPU baseline to a large model
     [],
@@ -50,7 +50,7 @@ def main():
     p.add_argument("--max-usd", type=float, required=True, help="this month's limit, shared with jepa-loop")
     p.add_argument("--gpus", nargs="+", choices=list(modal_runner.GPU_PRICES), default=list(modal_runner.GPU_PRICES))
     p.add_argument("--budget", type=float, default=30, help="training seconds per run")
-    p.add_argument("--train", type=Path, default=ROOT / "train.py")
+    p.add_argument("--train", type=Path, default=EXPERIMENT / "train.py")
     p.add_argument("--only", type=int, nargs="+", metavar="N", help="numbers of the sizes to run, from 0")
     args = p.parse_args()
     if args.budget > modal_runner.MAX_BUDGET:

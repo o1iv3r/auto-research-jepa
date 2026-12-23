@@ -27,7 +27,7 @@ from auto_research_jepa.benchmark.data import load_split
 from auto_research_jepa.benchmark.probe import extract_features, linear_probe
 from auto_research_jepa.benchmark.run import load_train_module, warm_up
 from auto_research_jepa.benchmark.task import TIME_BUDGET, Task
-from auto_research_jepa.paths import ROOT
+from auto_research_jepa.paths import EXPERIMENT
 
 TIMES = [0, 3, 6, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, 150, 180, 210, 240, 270]  # and the end
 PER_CLASS, COLUMNS, NEIGHBOURS = 48, 24, 5
@@ -64,7 +64,7 @@ def align(points, target):
 
 
 def record(overrides, train_set, val_set, shown, budget):
-    module = load_train_module(ROOT / "train.py", overrides)
+    module = load_train_module(EXPERIMENT / "train.py", overrides)
     make_projector, projectors, snapshots = module.make_projector, [], []
     module.make_projector = lambda dim: projectors.append(make_projector(dim)) or projectors[-1]
 

@@ -34,7 +34,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".", "tools"]   # train.py and the scripts, which are not part of the package
+pythonpath = ["experiment", "tools"]   # train.py and the scripts, which are not part of the package
 
 [tool.ruff]
 line-length = 120

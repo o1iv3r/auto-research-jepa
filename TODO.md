@@ -35,13 +35,13 @@ uv run tools/gpu_bench.py --max-usd 2
 
 - [ ] **Choose GPU and starting model** from that table. The A10 costs about 28% more per hour than the L4,
       so it has to be at least that much faster. Ignore the accuracy column: 30 seconds are too short for
-      large models. Then copy `train.py` to `my_gpu_train.py` and enter the chosen `WIDTH`,
+      large models. Then copy `experiment/train.py` to `experiment/my_gpu_train.py` and enter the chosen `WIDTH`,
       `STEM_STRIDE` and `BATCH_SIZE` there.
 - [ ] **Measure the noise**: ten baseline runs, about $1 on an L4. If you chose the A10, add
       `--gpu A10` here and in all later commands, and use `--max-usd 3` in this one.
 
 ```bash
-uv run jepa-loop --tag gpu1 --modal --max-usd 2 --experiments 0 --baseline my_gpu_train.py
+uv run jepa-loop --tag gpu1 --modal --max-usd 2 --experiments 0 --baseline experiment/my_gpu_train.py
 uv run tools/simulate_keep_rule.py --tag gpu1      # what the keep rule finds and misses at this noise
 ```
 

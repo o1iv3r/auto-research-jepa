@@ -4,9 +4,9 @@ import contextlib
 
 import torch
 
-from auto_research_jepa.paths import ROOT
+from auto_research_jepa.paths import EXPERIMENT
 
-TRAIN_PY = (ROOT / "train.py").read_text()
+TRAIN_PY = (EXPERIMENT / "train.py").read_text()
 
 BASE = [0.50, 0.51, 0.49]  # mean 0.50, standard deviation 0.01
 GOOD = [0.54, 0.53, 0.53, 0.53, 0.53]

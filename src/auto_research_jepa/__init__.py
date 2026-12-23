@@ -6,5 +6,5 @@ Autoresearch on a JEPA.
     cloud/       training on a Modal GPU with a spending limit
     reporting/   leaderboard and MLflow
 
-The part the agent changes is not in this package: it is train.py in the repository root.
+The part the agent changes is not in this package: it is experiment/train.py.
 """

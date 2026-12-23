@@ -7,7 +7,7 @@ import pytest
 
 from auto_research_jepa.cloud.ledger import Ledger
 from auto_research_jepa.cloud.modal_runner import ModalRunner
-from auto_research_jepa.paths import ROOT
+from auto_research_jepa.paths import EXPERIMENT
 from auto_research_jepa.research import agents
 from auto_research_jepa.research.loop import Loop
 from helpers import BASE, GOOD, TRAIN_PY, FakeTrainer, candidates, fake_images
@@ -24,7 +24,7 @@ def make_loop(tmp_path, monkeypatch):
             effort="low",
             experiments=len(proposals),
             budget=1,
-            baseline=ROOT / "train.py",
+            baseline=EXPERIMENT / "train.py",
             baseline_seeds=3,
             recheck_every=recheck_every,
             device="cpu",
