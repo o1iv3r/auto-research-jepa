@@ -114,11 +114,11 @@ def make_loop(tmp_path, monkeypatch):
     for name in ("train.py", "prepare.py", "run.py", "program.md"):
         (tmp_path / name).write_text((ROOT / name).read_text())
 
-    def build(scores, proposals):
+    def build(scores, proposals, resume=False):
         """scores: {code marker: [score per seed or None]}; proposals: list of code strings."""
         args = SimpleNamespace(
             tag="t", agent="fake", model="m", effort="low", experiments=len(proposals), budget=1,
-            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="", modal=False,
+            seeds=2, min_delta=0.01, device="cpu", proposal=None, title="", hypothesis="", modal=False, resume=resume,
         )
         queue = iter(proposals)
         monkeypatch.setitem(agents.AGENTS, "fake", lambda *_: agents.Proposal(next(queue), "t\tt", "h\nh"))
@@ -145,22 +145,60 @@ def test_loop_keeps_only_real_improvements(make_loop):
     codes = [TRAIN_PY + f"# {m}\n" for m in ("lucky", "worse", "crash", "good")] + [TRAIN_PY + "import os\n"]
     lp = make_loop(scores, codes)
     lp.run()
-    assert [r["status"] for r in lp.rows] == ["baseline", "discard", "discard", "crash", "keep", "rejected"]
-    assert [r["seeds"] for r in lp.rows] == ["2", "2", "1", "0", "2", "0"]
-    assert lp.best() == {"exp": "exp_004", "scores": [0.55, 0.53]}
+    assert [e["status"] for e in lp.experiments] == ["baseline", "discard", "discard", "crash", "keep", "rejected"]
+    assert [len(e["runs"]) for e in lp.experiments] == [2, 2, 1, 0, 2, 0]
+    assert lp.state["best"] == "exp_004" and lp.best_scores() == [0.55, 0.53]
     assert (lp.best_dir / "train.py").read_text().endswith("# good\n")
 
 
-def test_loop_resumes_and_refuses_other_settings(make_loop):
+def test_resume_is_explicit_and_needs_the_same_settings(make_loop):
     scores = {"base": [0.5, 0.5], "a": [0.4, 0.4]}
     make_loop(scores, [TRAIN_PY + "# a\n"]).run()
-    again = make_loop(scores, [TRAIN_PY + "# a\n"])
+    with pytest.raises(SystemExit, match="--resume"):
+        make_loop(scores, []).run()
+    again = make_loop(scores, [TRAIN_PY + "# a\n"], resume=True)
     again.run()
-    assert [r["exp"] for r in again.rows] == ["exp_000", "exp_001", "exp_002"]
-    other = make_loop(scores, [])
-    other.args.budget = 2
-    with pytest.raises(SystemExit):
+    assert [e["exp"] for e in again.experiments] == ["exp_000", "exp_001", "exp_002"]
+    other = make_loop(scores, [], resume=True)
+    other.config["budget"] = 2
+    with pytest.raises(SystemExit, match="not be comparable"):
         other.run()
+
+
+@pytest.mark.parametrize("stop_at", range(4))
+def test_interrupted_loop_ends_like_an_uninterrupted_one(make_loop, stop_at):
+    """Stop during any of the four training runs: nothing finished is repeated or asked again."""
+    scores = {"base": [0.50, 0.50], "good": [0.55, 0.53]}
+    lp = make_loop(scores, [TRAIN_PY + "# good\n"])
+    ran, train_one = [], lp.experiment
+
+    def interrupted(exp_dir, seed):
+        if len(ran) == stop_at:
+            raise KeyboardInterrupt
+        ran.append((exp_dir.name, seed))
+        return train_one(exp_dir, seed)
+
+    lp.experiment = interrupted
+    with pytest.raises(KeyboardInterrupt):
+        lp.run()
+
+    # Stopped in the baseline: the agent was not asked yet. Later: its proposal is on record.
+    again = make_loop(scores, [TRAIN_PY + "# good\n"] if stop_at < 2 else [], resume=True)
+    train_again = again.experiment
+    again.experiment = lambda exp_dir, seed: ran.append((exp_dir.name, seed)) or train_again(exp_dir, seed)
+    again.run()
+    assert ran == [("exp_000", 0), ("exp_000", 1), ("exp_001", 0), ("exp_001", 1)]
+    assert [e["status"] for e in again.experiments] == ["baseline", "keep"]
+    assert (again.best_dir / "train.py").read_text().endswith("# good\n")
+    assert json.loads(again.record_path.read_text()) == again.state
+
+
+def test_a_crashed_baseline_is_not_kept(make_loop, tmp_path):
+    with pytest.raises(SystemExit, match="baseline crashed"):
+        make_loop({"base": [None]}, []).run()
+    lp = make_loop({"base": [0.5, 0.5]}, [], resume=True)
+    lp.run()
+    assert [e["status"] for e in lp.experiments] == ["baseline"]
 
 
 # --- agent backends, against local stand-ins --------------------------------
@@ -320,7 +358,7 @@ def test_loop_stops_before_asking_the_agent_when_money_is_short(make_loop, runne
     runner.ledger.max_usd = 1.5 * runner.worst_case   # enough for one seed, not for two
     with pytest.raises(modal_runner.RunnerError):
         lp.run()
-    assert [r["exp"] for r in lp.rows] == ["exp_000"]
+    assert [e["exp"] for e in lp.experiments] == ["exp_000"]
 
 
 def test_time_limits_fit_together():

@@ -6,8 +6,10 @@ The research loop: ask an agent for one change to train.py, run it, keep it or d
     uv run loop.py --tag dec22-gpu --modal --max-usd 20   # train on a Modal GPU, stop at $20
     uv run loop.py --tag dec22 --proposal my_train.py --title "wider stem"   # try your own edit
 
-State lives in runs/<tag>/, so the same command resumes a stopped loop. Your train.py is never
-touched; the best version is runs/<tag>/best/train.py.
+    uv run loop.py --tag dec22 --resume               # go on where an earlier loop stopped
+
+Everything is tracked in runs/<tag>/runs.json, after every single training run. Your train.py is
+never touched; the best version is runs/<tag>/best/train.py.
 """
 
 import argparse
@@ -77,6 +79,22 @@ def describe_hardware(device):
     return f"CPU only, {os.cpu_count()} cores, {platform.machine()}"
 
 
+def summary(entry):
+    """One line of results.tsv: averages over the seeds of an experiment."""
+    def mean(key, spec):
+        values = [r[key] for r in entry["runs"] if r.get(key) is not None]
+        return format(sum(values) / len(values), spec) if values else ""
+
+    row = {
+        "exp": entry["exp"], "status": entry["status"], "seeds": len(entry["runs"]),
+        "val_acc": mean("val_acc", ".4f"), "train_loss": mean("train_loss", ".4f"),
+        "steps": mean("num_steps", ".0f"), "params_k": mean("encoder_params_k", ".0f"),
+        "cost_usd": "" if entry["cost_usd"] is None else f"{entry['cost_usd']:.3f}",
+        "title": entry["title"], "hypothesis": entry["hypothesis"],
+    }
+    return {k: " ".join(str(v).split()) for k, v in row.items()}
+
+
 class Loop:
     def __init__(self, args):
         self.args = args
@@ -89,19 +107,48 @@ class Loop:
 
             ledger = modal_runner.Ledger(ROOT / "runs" / "modal_spend.json", args.max_usd)
             self.modal = modal_runner.ModalRunner(args.gpu, ledger)
-        self.rows = []
-        if self.results_path.exists():
-            with self.results_path.open(newline="") as f:
-                self.rows = list(csv.DictReader(f, delimiter="\t"))
+        # runs.json is the only state. results.tsv and best/ are derived from it.
+        self.record_path = self.dir / "runs.json"
+        self.config = {k: getattr(args, k) for k in ("budget", "seeds", "min_delta", "device")}
+        self.state = {"config": self.config, "best": None, "experiments": []}
 
-    def log(self, **row):
-        clean = {c: " ".join(str(row.get(c, "")).split()) for c in COLUMNS}
-        self.rows.append(clean)
+    @property
+    def experiments(self):
+        return self.state["experiments"]
+
+    def load(self):
+        """Pick up an existing record if that is allowed, otherwise start a new one."""
+        if self.record_path.exists():
+            if not (self.args.resume or self.args.proposal):
+                raise SystemExit(f"Run {self.args.tag} already exists. Add --resume to continue it, or use a new --tag.")
+            self.state = json.loads(self.record_path.read_text())
+            if self.state["config"] != self.config:
+                raise SystemExit(
+                    f"Run {self.args.tag} was made with {self.state['config']}, not {self.config}. "
+                    "Scores would not be comparable: use the same settings or a new --tag."
+                )
+            print(f"Resuming {self.args.tag}: {len(self.experiments)} experiments on record", flush=True)
+        elif self.dir.exists() and any(self.dir.iterdir()):
+            raise SystemExit(f"{self.dir} has files but no runs.json. Use a new --tag.")
+        self.save()
+
+    def save(self):
+        """Replace runs.json in one step, so an interruption never leaves half a file."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.record_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state, indent=2) + "\n")
+        tmp.replace(self.record_path)
         with self.results_path.open("w", newline="") as f:
             writer = csv.DictWriter(f, COLUMNS, delimiter="\t")
             writer.writeheader()
-            writer.writerows(self.rows)
-        print(f"[{clean['exp']}] {clean['status']:8s} {clean['val_acc'] or '-':8s} {clean['title']}", flush=True)
+            writer.writerows(summary(e) for e in self.experiments if e["status"] != "running")
+        if self.state["best"]:
+            self.best_dir.mkdir(exist_ok=True)
+            shutil.copy(self.dir / self.state["best"] / "train.py", self.best_dir)
+
+    def best_scores(self):
+        entry = next(e for e in self.experiments if e["exp"] == self.state["best"])
+        return [r["val_acc"] for r in entry["runs"]]
 
     def experiment(self, exp_dir, seed):
         """Run one seed in its own process. Returns the result dict, or None if it crashed."""
@@ -131,61 +178,60 @@ class Loop:
                 f.write("\nkilled: timeout\n")
         return json.loads(out.read_text()) if code == 0 and out.exists() else None
 
-    def evaluate(self, exp_dir, best_scores):
+    def evaluate(self, entry, best_scores):
         """
         Seed 0 screens the candidate: only if it beats the mean of the current best is it run on
         the remaining seeds, and then its own mean has to win by min_delta. This keeps lucky
         runs out and costs a single run for most ideas.
+
+        Every finished seed is saved at once. Seeds already on record are not run again.
         """
         best = sum(best_scores) / len(best_scores) if best_scores else None
-        results = []
+        runs = entry["runs"]
         for seed in range(self.args.seeds):
-            result = self.experiment(exp_dir, seed)
-            if result is None:
-                return "crash", results
-            results.append(result)
-            if best_scores and seed == 0 and result["val_acc"] <= best:
-                return "discard", results
+            if seed == len(runs):
+                result = self.experiment(self.dir / entry["exp"], seed)
+                if result is None:
+                    return "crash"
+                runs.append(result)
+                self.save()
+            if best_scores and seed == 0 and runs[0]["val_acc"] <= best:
+                return "discard"
         if best_scores is None:
-            return "baseline", results
-        mean = sum(r["val_acc"] for r in results) / len(results)
-        return ("keep" if mean >= best + self.args.min_delta else "discard"), results
+            return "baseline"
+        mean = sum(r["val_acc"] for r in runs) / len(runs)
+        return "keep" if mean >= best + self.args.min_delta else "discard"
 
-    def record(self, exp, status, results, proposal):
-        def mean(key):
-            values = [r[key] for r in results if r.get(key) is not None]
-            return sum(values) / len(values) if values else None
-
-        fmt = lambda key, spec: "" if mean(key) is None else format(mean(key), spec)
-        self.log(
-            exp=exp, status=status, seeds=len(results), val_acc=fmt("val_acc", ".4f"),
-            train_loss=fmt("train_loss", ".4f"), steps=fmt("num_steps", ".0f"),
-            params_k=fmt("encoder_params_k", ".0f"),
-            cost_usd="" if proposal.cost_usd is None else f"{proposal.cost_usd:.3f}",
-            title=proposal.title, hypothesis=proposal.hypothesis,
-        )
-
-    def promote(self, exp_dir, results):
-        shutil.rmtree(self.best_dir, ignore_errors=True)
-        self.best_dir.mkdir(parents=True)
-        shutil.copy(exp_dir / "train.py", self.best_dir)
-        state = {"exp": exp_dir.name, "scores": [r["val_acc"] for r in results]}
-        (self.best_dir / "best.json").write_text(json.dumps(state) + "\n")
-
-    def best(self):
-        path = self.best_dir / "best.json"
-        return json.loads(path.read_text()) if path.exists() else None
-
-    def baseline(self):
-        print(f"Baseline: {self.args.seeds} seeds, {self.args.budget:.0f}s each", flush=True)
-        exp_dir = self.dir / "exp_000"
+    def add(self, proposal, status="running"):
+        """Put a new experiment and its code on record before it is run."""
+        exp = f"exp_{len(self.experiments):03d}"
+        exp_dir = self.dir / exp
         exp_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy(ROOT / "train.py", exp_dir)
-        status, results = self.evaluate(exp_dir, None)
-        if status == "crash":
-            raise SystemExit(f"The baseline crashed, see {exp_dir}")
-        self.record("exp_000", status, results, agents.Proposal("", "unmodified train.py", ""))
-        self.promote(exp_dir, results)
+        (exp_dir / "train.py").write_text(proposal.code)
+        self.experiments.append({
+            "exp": exp, "status": status, "title": proposal.title, "hypothesis": proposal.hypothesis,
+            "cost_usd": proposal.cost_usd, "runs": [],
+        })
+        self.save()
+
+    def finish(self):
+        """Run the last experiment on record to its decision, from wherever it stands."""
+        entry = self.experiments[-1]
+        baseline = self.state["best"] is None
+        if baseline:
+            print(f"Baseline: {self.args.seeds} seeds, {self.args.budget:.0f}s each", flush=True)
+        if entry["status"] == "running":
+            status = self.evaluate(entry, None if baseline else self.best_scores())
+            if baseline and status == "crash":
+                self.experiments.pop()   # so that a fixed train.py is used next time
+                self.save()
+                raise SystemExit(f"The baseline crashed, see {self.dir / entry['exp']}")
+            entry["status"] = status
+            if status in ("baseline", "keep"):
+                self.state["best"] = entry["exp"]
+            self.save()
+        row = summary(entry)
+        print(f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':8s} {row['title']}", flush=True)
 
     def workspace(self, exp_dir):
         """A fresh directory for the agent. Only its train.py is read back."""
@@ -202,11 +248,11 @@ class Loop:
         return ws
 
     def situation(self):
-        best = self.best()
-        mean = sum(best["scores"]) / len(best["scores"])
+        scores = self.best_scores()
+        mean = sum(scores) / len(scores)
         return (
             f"Hardware: {describe_hardware(self.args.device)}. Time budget: {self.args.budget:.0f}s of training.\n"
-            f"Current best: {best['exp']} with val_acc {mean:.4f} (seeds: {best['scores']}).\n"
+            f"Current best: {self.state['best']} with val_acc {mean:.4f} (seeds: {scores}).\n"
             f"A change is kept if seed 0 beats that mean and it then wins by {self.args.min_delta} on the mean "
             f"of {self.args.seeds} seeds. Differences below {self.args.min_delta} are noise."
         )
@@ -215,9 +261,8 @@ class Loop:
         """One experiment. Returns False if the agent gave nothing usable."""
         if self.modal:   # do not ask the agent for an experiment there is no money to finish
             self.modal.ledger.check(self.args.seeds * self.modal.worst_case)
-        exp = f"exp_{len(self.rows):03d}"
-        exp_dir = self.dir / exp
-        ws = self.workspace(exp_dir)
+        exp = f"exp_{len(self.experiments):03d}"
+        ws = self.workspace(self.dir / exp)
         args = self.args
         try:
             if args.proposal:
@@ -226,34 +271,25 @@ class Loop:
                 proposal = agents.AGENTS[args.agent](ws, self.situation(), args.model, args.effort)
         except agents.AgentError as e:
             print(f"[{exp}] agent failed: {e}", flush=True)
-            shutil.rmtree(exp_dir)
             return False
         finally:
             shutil.rmtree(ws, ignore_errors=True)
 
-        (exp_dir / "train.py").write_text(proposal.code)
         problem = check_code(proposal.code)
         if proposal.code == (self.best_dir / "train.py").read_text():
             problem = "train.py is unchanged"
         if problem:
             proposal.hypothesis += f" [rejected: {problem}]"
-            self.record(exp, "rejected", [], proposal)
-            return True
-        status, results = self.evaluate(exp_dir, self.best()["scores"])
-        self.record(exp, status, results, proposal)
-        if status == "keep":
-            self.promote(exp_dir, results)
+        self.add(proposal, "rejected" if problem else "running")
+        self.finish()
         return True
 
     def run(self):
-        self.dir.mkdir(parents=True, exist_ok=True)
-        config = {k: getattr(self.args, k) for k in ("budget", "seeds", "min_delta", "device")}
-        config_path = self.dir / "config.json"
-        if config_path.exists() and json.loads(config_path.read_text()) != config:
-            raise SystemExit(f"{config_path} has other settings. Scores would not be comparable, use a new --tag.")
-        config_path.write_text(json.dumps(config, indent=2) + "\n")
-        if self.best() is None:
-            self.baseline()
+        self.load()
+        if not self.experiments:
+            self.add(agents.Proposal((ROOT / "train.py").read_text(), "unmodified train.py", ""))
+        if self.experiments[-1]["status"] == "running":   # the baseline, or one that was interrupted
+            self.finish()
 
         failures = done = 0
         while done < (1 if self.args.proposal else self.args.experiments):
@@ -262,10 +298,9 @@ class Loop:
                 continue
             failures += 1
             if self.args.proposal or failures == 3:
-                raise SystemExit("Stopping: no usable proposal from the agent. The same command resumes the run.")
+                raise SystemExit("Stopping: no usable proposal from the agent. Continue later with --resume.")
             time.sleep(60 * failures)
-        best = self.best()
-        print(f"\nBest: {best['exp']} {best['scores']}, code in {self.best_dir / 'train.py'}")
+        print(f"\nBest: {self.state['best']} {self.best_scores()}, code in {self.best_dir / 'train.py'}")
 
 
 def main():
@@ -273,6 +308,7 @@ def main():
 
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tag", required=True, help="name of this research run")
+    p.add_argument("--resume", action="store_true", help="continue the run with this tag, including a half-finished experiment")
     p.add_argument("--agent", choices=list(agents.AGENTS), default="claude-code")
     p.add_argument("--model", default=agents.MODEL)
     p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
@@ -301,9 +337,11 @@ def main():
     lp = Loop(args)
     try:
         lp.run()
+    except KeyboardInterrupt:
+        raise SystemExit("\nInterrupted. Continue with --resume.")
     except Exception as e:
         if args.modal and isinstance(e, modal_runner.RunnerError):
-            raise SystemExit(f"Stopping: {e}")
+            raise SystemExit(f"Stopping: {e}. Continue later with --resume.")
         raise
     finally:
         if lp.modal:

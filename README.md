@@ -64,7 +64,7 @@ independent brakes. Set the first one before the first run:
 ```bash
 uv run modal setup                                                     # log in, once
 uv run loop.py --tag gpu1 --modal --max-usd 2 --experiments 0          # GPU smoke test: baseline only
-uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10        # with the agent
+uv run loop.py --tag gpu1 --modal --max-usd 20 --experiments 10 --resume   # with the agent
 ```
 
 An L4 with 2 CPU cores and 8 GB of memory costs about $0.90 per hour, so a 5-minute run is roughly
@@ -78,9 +78,24 @@ on your own machine.
 
 ## How a run is stored
 
-A stopped loop resumes with the same command. Everything is in `runs/<tag>/`: `results.tsv` lists
-all experiments, `exp_NNN/` holds the code and logs of each, `best/train.py` is the current best.
-To adopt it, copy it over `train.py`.
+Everything is in `runs/<tag>/`. `runs.json` records every experiment: title, hypothesis, status and
+the full result of each seed. `exp_NNN/` holds the code and logs, `best/train.py` is the current
+best; to adopt it, copy it over `train.py`. `results.tsv` is a summary for reading, rewritten from
+`runs.json`.
+
+### Resume a stopped loop
+
+```bash
+uv run loop.py --tag dec22 --resume --experiments 10
+```
+
+The record is saved when the agent's proposal arrives and after every training run. So after Ctrl-C,
+a crash, a usage limit or the spending limit, `--resume` first finishes the experiment that was
+under way: its code is reused without asking the agent again, and finished seeds are not repeated.
+Only the training run that was cut off starts over. `--experiments` counts new ones on top.
+
+Without `--resume` an existing tag is refused. Use the same settings (`--modal`, `--budget`, ...) as
+before, because scores would not be comparable otherwise. `--proposal` always adds to an existing tag.
 
 ## What is fixed and what is free
 
