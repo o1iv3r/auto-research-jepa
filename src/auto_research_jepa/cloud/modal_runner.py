@@ -10,6 +10,7 @@ https://modal.com/settings/usage, which Modal enforces even if this code is wron
 
 import contextlib
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -25,6 +26,8 @@ RUN_LIMIT = 1200  # Modal kills a run after this many seconds
 STARTUP_LIMIT = 300  # and a container that has not started after this many
 IDLE_LIMIT = 10  # a container that waited this long for the next seed is stopped
 CALL_LIMIT = RUN_LIMIT + STARTUP_LIMIT  # we cancel after this, whatever happened
+POLL_SECONDS = 5  # how often we ask whether the run is done, or still waits for a GPU
+QUEUE_MARGIN = 30  # the end of the wait counts as paid, because Modal may report a new container late
 
 # USD per second, from https://modal.com/pricing on 2026-12-22. Check them now and then.
 GPU_PRICES = {"L4": 0.000206, "A10": 0.000275}
@@ -64,6 +67,7 @@ def execute(code, budget, seed, overrides=(), device="cuda"):
     import sys
     import tempfile
 
+    started = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
         train, out = Path(tmp) / "train.py", Path(tmp) / "result.json"
         train.write_text(code)
@@ -97,7 +101,7 @@ def execute(code, budget, seed, overrides=(), device="cuda"):
             text = e.stdout or ""
             text = text.decode(errors="replace") if isinstance(text, bytes) else text
             log, ok = text + "\nkilled: timeout\n", False
-        return {"log": log, "result": out.read_text() if ok else None}
+        return {"log": log, "result": out.read_text() if ok else None, "seconds": time.monotonic() - started}
 
 
 @app.function(gpu="L4", **LIMITS)
@@ -117,6 +121,10 @@ def usd_per_second(gpu):
     return GPU_PRICES[gpu] + CPU_CORES * CPU_PRICE + MEMORY_MB / 1024 * MEMORY_PRICE
 
 
+class QueueTimeout(RunnerError):
+    """The time limit passed and no container had started."""
+
+
 class ModalRunner:
     def __init__(self, gpu, ledger):
         self.gpu, self.ledger = gpu, ledger
@@ -124,6 +132,8 @@ class ModalRunner:
         self._stack = None  # open during a series
         self._app_open = False
         self._last_end = None  # end of the previous run of the series
+        self._queued = False  # the current run has no container yet
+        self._waited = 0.0  # seconds the current run spent in the queue, not paid
 
     @contextlib.contextmanager
     def series(self):
@@ -145,12 +155,36 @@ class ModalRunner:
             self._stack.enter_context(app.run())
             self._app_open = True
         call = FUNCTIONS[self.gpu].spawn(code, budget, seed, list(overrides))
+        spawned = time.monotonic()
+        next_message = 0
+        while True:
+            left = spawned + CALL_LIMIT - time.monotonic()
+            try:
+                return call.get(timeout=max(0, min(POLL_SECONDS, left)))
+            except modal.exception.FunctionTimeoutError:
+                return None
+            except modal.exception.TimeoutError as e:
+                raise RunnerError(f"no answer from Modal ({type(e).__name__}: {e})")
+            except TimeoutError:  # not done yet
+                pass
+            asked = time.monotonic()
+            self._queued = self._has_no_container()
+            if self._queued:
+                self._waited = max(0.0, asked - spawned - QUEUE_MARGIN)
+                if asked - spawned >= next_message:
+                    print(f"waiting for a free {self.gpu} on Modal, {asked - spawned:.0f}s so far", file=sys.stderr)
+                    next_message = asked - spawned + 30
+            if asked - spawned >= CALL_LIMIT:
+                if self._queued:
+                    raise QueueTimeout(f"no {self.gpu} was free on Modal within {CALL_LIMIT}s")
+                raise RunnerError(f"no answer from Modal within {CALL_LIMIT}s")
+
+    def _has_no_container(self):
         try:
-            return call.get(timeout=CALL_LIMIT)
-        except modal.exception.FunctionTimeoutError:
-            return None
-        except (TimeoutError, modal.exception.TimeoutError):
-            raise RunnerError(f"no answer from Modal within {CALL_LIMIT}s, maybe no {self.gpu} was free")
+            stats = FUNCTIONS[self.gpu].get_current_stats()
+        except (modal.exception.Error, OSError):
+            return False  # unknown, so the time counts as paid
+        return stats.num_total_runners == 0 and stats.backlog > 0
 
     def run(self, code, budget, seed, note, overrides=()):
         if self._stack is None:
@@ -161,6 +195,7 @@ class ModalRunner:
     def _run(self, code, budget, seed, note, overrides):
         """Returns (result dict or None if the candidate failed, log text)."""
         entry = self.ledger.book(self.worst_case, note)
+        self._queued, self._waited = False, 0.0
         started = time.monotonic()
         if self._last_end is not None:  # the container also cost money while it waited for this run
             started = max(self._last_end, started - IDLE_LIMIT)
@@ -171,9 +206,16 @@ class ModalRunner:
             raise RunnerError(f"not logged in to Modal, run `uv run modal setup` ({e})")
         except (modal.exception.Error, OSError) as e:
             raise RunnerError(f"Modal: {type(e).__name__}: {e}")
-        # Wall clock includes queueing and startup, so this is an upper estimate.
+        except (KeyboardInterrupt, QueueTimeout):
+            if self._queued:  # no container had started, and leaving the series stops the app
+                paid = time.monotonic() - started - self._waited
+                self.ledger.correct(entry, min(self.worst_case, paid * usd_per_second(self.gpu)))
+            raise
+        # Wall clock without the queue. It includes the image build and the start, so this is an upper estimate.
         self._last_end = time.monotonic()
-        paid = self._last_end - started
+        paid = self._last_end - started - self._waited
+        if answer is not None:
+            paid = max(paid, answer.get("seconds", 0))
         self.ledger.correct(entry, paid * usd_per_second(self.gpu))
         if answer is None:
             return None, "killed: Modal time limit\n"

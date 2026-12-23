@@ -13,6 +13,8 @@ import re
 import sys
 from pathlib import Path
 
+import modal
+
 from auto_research_jepa.cloud import modal_runner
 from auto_research_jepa.cloud.ledger import LEDGER_PATH, Ledger, RunnerError
 from auto_research_jepa.paths import EXPERIMENT
@@ -65,15 +67,16 @@ def main():
     try:
         for gpu in args.gpus:
             runner = modal_runner.ModalRunner(gpu, ledger)
-            for name, r, speed, value in bench(runner, args.train.read_text(), configs, args.budget):
-                if r is None:
-                    print(f"{gpu:4s} failed: {name}", flush=True)
-                    continue
-                print(
-                    f"{gpu:4s} {speed:9.0f} {value / 1e6:11.1f} {show(r['gpu_util']):>7s} {show(r['gpu_power']):>8s} "
-                    f"{r['val_acc']:8.4f} {r['paid_seconds']:7.0f}  {name}",
-                    flush=True,
-                )
+            with modal.enable_output():  # shows the image build
+                for name, r, speed, value in bench(runner, args.train.read_text(), configs, args.budget):
+                    if r is None:
+                        print(f"{gpu:4s} failed: {name}", flush=True)
+                        continue
+                    print(
+                        f"{gpu:4s} {speed:9.0f} {value / 1e6:11.1f} {show(r['gpu_util']):>7s} "
+                        f"{show(r['gpu_power']):>8s} {r['val_acc']:8.4f} {r['paid_seconds']:7.0f}  {name}",
+                        flush=True,
+                    )
     except RunnerError as e:
         raise SystemExit(f"Stopping: {e}")
     finally:

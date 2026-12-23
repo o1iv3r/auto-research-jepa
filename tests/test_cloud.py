@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -106,6 +107,83 @@ def test_gpu_bench_counts_images(runner, tiny_dataset, monkeypatch):
     assert speed == pytest.approx(result["num_steps"] * 64 / result["train_seconds"]) and speed > 0
     assert result["gpu_util"] is None and failed[1] is None
     assert gpu_bench.batch_size(TRAIN_PY, []) == 128
+
+
+class QueuedCall:
+    """Waits in the queue for `queue` seconds, then runs for 40."""
+
+    def __init__(self, now, queue):
+        self.now, self.start = now, now[0] + queue
+
+    def get(self, timeout):
+        self.now[0] += min(timeout, max(0, self.start + 40 - self.now[0]))
+        if self.now[0] < self.start + 40:
+            raise TimeoutError
+        return {"log": "", "result": '{"val_acc": 0.5}', "seconds": 38}
+
+
+@pytest.fixture
+def queue(runner, monkeypatch):
+    """Sets how long the next call waits for a GPU, and returns the fake clock."""
+    now, calls = [0.0], []
+    monkeypatch.setattr(modal_runner.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(modal_runner.app, "run", contextlib.nullcontext)
+
+    def build(seconds):
+        class Function:
+            def spawn(self, *_):
+                calls.append(QueuedCall(now, seconds))
+                return calls[-1]
+
+            def get_current_stats(self):
+                waiting = now[0] < calls[-1].start
+                return SimpleNamespace(backlog=int(waiting), num_total_runners=int(not waiting))
+
+        monkeypatch.setitem(modal_runner.FUNCTIONS, "L4", Function())
+        return now
+
+    return build
+
+
+def test_waiting_for_a_gpu_is_shown_and_not_paid(runner, queue, capsys):
+    queue(400)
+    result, _ = runner.run("code", 30, 0, "x")
+    longest = 40 + modal_runner.QUEUE_MARGIN + modal_runner.POLL_SECONDS
+    assert 40 <= result["paid_seconds"] <= longest
+    assert runner.ledger.spent() <= longest * modal_runner.usd_per_second("L4") + 1e-5
+    assert "waiting for a free L4" in capsys.readouterr().err
+
+
+def test_time_in_the_container_is_paid_even_if_modal_reports_no_container(runner, queue, monkeypatch):
+    queue(0)
+    monkeypatch.setattr(runner, "_has_no_container", lambda: True)
+    monkeypatch.setattr(modal_runner, "QUEUE_MARGIN", 0)
+    assert runner.run("code", 30, 0, "x")[0]["paid_seconds"] >= 38
+
+
+def test_no_free_gpu_costs_almost_nothing(runner, queue):
+    now = queue(10**6)
+    with pytest.raises(RunnerError, match="no L4 was free"):
+        runner.run("code", 30, 0, "x")
+    assert now[0] == modal_runner.CALL_LIMIT
+    assert runner.ledger.spent() <= modal_runner.QUEUE_MARGIN * modal_runner.usd_per_second("L4") + 1e-5
+
+
+@pytest.mark.parametrize("wait, in_queue", [(10**6, True), (0, False)])
+def test_ctrl_c_costs_the_worst_case_only_with_a_container(runner, queue, monkeypatch, wait, in_queue):
+    now = queue(wait)
+    original = QueuedCall.get
+
+    def get(self, timeout):
+        if now[0] >= 20:
+            raise KeyboardInterrupt
+        return original(self, timeout)
+
+    monkeypatch.setattr(QueuedCall, "get", get)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run("code", 30, 0, "x")
+    expected = 20 * modal_runner.usd_per_second("L4") if in_queue else runner.worst_case
+    assert runner.ledger.spent() == pytest.approx(expected, abs=1e-5)
 
 
 def test_interrupted_run_stays_booked_at_worst_case(runner, monkeypatch):
