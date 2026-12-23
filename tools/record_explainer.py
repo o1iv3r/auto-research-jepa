@@ -16,7 +16,6 @@ import argparse
 import base64
 import io
 import json
-import sys
 import time
 from pathlib import Path
 
@@ -24,17 +23,17 @@ import numpy as np
 import torch
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-import prepare  # noqa: E402
-from run import load_train_module, warm_up  # noqa: E402
+from auto_research_jepa.benchmark.data import load_split
+from auto_research_jepa.benchmark.probe import extract_features, linear_probe
+from auto_research_jepa.benchmark.run import load_train_module, warm_up
+from auto_research_jepa.benchmark.task import TIME_BUDGET, Task
+from auto_research_jepa.paths import ROOT
 
 TIMES = [0, 3, 6, 10, 15, 20, 30, 40, 50, 65, 80, 100, 120, 150, 180, 210, 240, 270]   # and the end
 PER_CLASS, COLUMNS, NEIGHBOURS = 48, 24, 5
 
 
-class RecordingTask(prepare.Task):
+class RecordingTask(Task):
     """Looks at every step, where the normal task reports only every few seconds."""
 
     def report(self, encoder, loss):
@@ -71,14 +70,14 @@ def record(overrides, train_set, val_set, shown, budget):
 
     def snapshot(encoder, seconds, step, loss):
         encoder.eval()
-        train_features = prepare.extract_features(encoder, train_set[0])
-        features = prepare.extract_features(encoder, val_set[0][shown])
+        train_features = extract_features(encoder, train_set[0])
+        features = extract_features(encoder, val_set[0][shown])
         projectors[0].eval()
         with torch.no_grad():
             z = projectors[0](features)
         projectors[0].train()
         encoder.train()
-        acc = prepare.linear_probe(encoder, train_set, val_set)
+        acc = linear_probe(encoder, train_set, val_set)
         unit = torch.nn.functional.normalize(
             (features - train_features.mean(0)) / train_features.std(0).clamp_min(1e-6), dim=1)
         near = (unit @ unit.T - 2 * torch.eye(len(shown))).topk(NEIGHBOURS).indices
@@ -113,11 +112,11 @@ def record(overrides, train_set, val_set, shown, budget):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--budget", type=float, default=prepare.TIME_BUDGET)
+    p.add_argument("--budget", type=float, default=TIME_BUDGET)
     args = p.parse_args()
 
     cpu = torch.device("cpu")
-    train_set, val_set = prepare.load_split("train", cpu), prepare.load_split("val", cpu)
+    train_set, val_set = load_split("train", cpu), load_split("val", cpu)
     shown = torch.cat([(val_set[1] == c).nonzero()[:PER_CLASS, 0] for c in range(10)])
     shown = shown[torch.randperm(len(shown), generator=torch.Generator().manual_seed(0))]
 

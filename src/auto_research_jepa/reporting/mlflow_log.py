@@ -1,8 +1,8 @@
 """
 Local MLflow tracking: one MLflow experiment per tag, one MLflow run per experiment of the loop.
 
-    uv run --extra mlflow loop.py --tag dec22 --mlflow          # log while the loop runs
-    uv run --extra mlflow tracking.py --tag dec22               # add a run made without --mlflow
+    uv run --extra mlflow jepa-loop --tag dec22 --mlflow          # log while the loop runs
+    uv run --extra mlflow jepa-mlflow --tag dec22               # add a run made without --mlflow
     MLFLOW_DISABLE_TELEMETRY=true uv run --extra mlflow mlflow ui --backend-store-uri sqlite:///runs/mlflow.db
 
 Everything stays on this machine, in runs/mlflow.db and runs/mlflow-artifacts. The data comes from
@@ -17,7 +17,8 @@ import re
 import time
 from pathlib import Path
 
-import leaderboard
+from auto_research_jepa.paths import ROOT
+from auto_research_jepa.reporting import leaderboard
 
 os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
@@ -62,7 +63,7 @@ def _log(client, experiment_id, tag, state, entry, folder):
     client.set_terminated(run_id, "FAILED" if entry["status"] == "crash" else "FINISHED")
 
 
-def sync(tag, root=leaderboard.ROOT):
+def sync(tag, root=ROOT):
     """Log every finished experiment that is not in MLflow yet or got more seeds. Returns how many."""
     from mlflow import MlflowClient
 
@@ -98,7 +99,11 @@ def sync(tag, root=leaderboard.ROOT):
     return len(missing)
 
 
-if __name__ == "__main__":
+def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tag", required=True)
     print(f"{sync(p.parse_args().tag)} experiments added to runs/mlflow.db")
+
+
+if __name__ == "__main__":
+    main()

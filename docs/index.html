@@ -119,7 +119,7 @@ footer{padding-block:40px 64px}
 <h2 id="views">2. How training examples are made</h2>
 <p>What should stay the same between two versions of a photo? The answer is set by how the versions, called <i>views</i>, are made. Each one is a random crop, sometimes mirrored, with brightness, contrast and colour changed, and sometimes in grey. If the network can tell that two such views belong together, it has probably noticed the object, not its position or lighting.</p></div>
 <figure><div class="panel"><div class="ctl"><button class="go" id="vNew">New views</button><button id="vImg">Another photo</button><label><input type="checkbox" id="vLoc" style="width:22px;height:22px;accent-color:var(--act)">Add small local views</label></div><div class="views" id="vOut"></div></div>
-<figcaption>Drawn in your browser with the same crop sizes and colour changes as <code>prepare.py</code>. The baseline uses two global views. The agent may change how many views it asks for, but not how they are made.</figcaption></figure>
+<figcaption>Drawn in your browser with the same crop sizes and colour changes as <code>benchmark/preprocessing.py</code>. The baseline uses two global views. The agent may change how many views it asks for, but not how they are made.</figcaption></figure>
 <div class="col"><h2 id="collapse">3. How a JEPA can fail: collapse</h2>
 <p>“Give both views the same embedding” has a perfect and useless solution: give <i>every</i> image the same embedding. The prediction error is then zero and nothing has been learned. This is <b>collapse</b>, and every JEPA needs something that prevents it.</p>
 <p>LeJEPA adds a second term to the loss. It asks for the embeddings, taken together, to be spread out like a round Gaussian cloud:</p>
@@ -161,7 +161,7 @@ footer{padding-block:40px 64px}
 <details class="math"><summary>Maths: the corrected loss and the rank correlation</summary><div><p>The paper asks how well the loss, rescaled by a power of \(\lambda\), ranks models by accuracy:</p>$$C(\alpha)=\rho_s\!\left(-\frac{\mathcal L}{\lambda^{\alpha}},\;\text{accuracy}\right)$$<p>The minus sign makes “low loss, high accuracy” count as positive. Spearman’s \(\rho_s\) is the ordinary correlation of the ranks \(R\):</p>$$\rho_s(u,v)=\frac{\sum_i(R_{u_i}-\bar R)(R_{v_i}-\bar R)}{\sqrt{\sum_i(R_{u_i}-\bar R)^2\,\sum_i(R_{v_i}-\bar R)^2}}$$<p>The correction is needed because \(\lambda\) multiplies the larger term of the loss. Raising it raises \(\mathcal L\) even when the embeddings are equally good.</p></div></details>
 
 <h2 id="loop">7. How the research loop works</h2>
-<p>The agent is Claude. For each experiment it reads the instructions, the current best <code>train.py</code> and the history of results, then writes one new version of that file with a title and a hypothesis. It never runs anything itself. A small program, <code>loop.py</code>, takes over from there.</p>
+<p>The agent is Claude. For each experiment it reads the instructions, the current best <code>train.py</code> and the history of results, then writes one new version of that file with a title and a hypothesis. It never runs anything itself. A small program, <code>jepa-loop</code>, takes over from there.</p>
 <p>Step through the first recorded pass. It used an earlier, simpler decision rule than the project does now: two seeds, and a gain of at least one point. The next section describes the current rule.</p></div>
 <figure><div class="panel"><div class="ctl"><button class="go" id="lpPlay">Play</button><button id="lpPrev">Back</button><button id="lpNext">Next</button><span id="lpName" style="font-weight:600"></span></div><div class="steps" id="lpS" aria-live="polite"></div><svg id="lp" height="280" role="img" aria-label="Validation accuracy of each experiment and the best so far"></svg></div>
 <figcaption>The dry run on a 4-core CPU. Dots are averages over the seeds that were run. Claude wrote these four changes while building the project, and they went in by hand through <code>--proposal</code>. It tested the harness and the rule of that time; it was not yet an autonomous run.</figcaption></figure>
@@ -181,18 +181,18 @@ footer{padding-block:40px 64px}
 
 <h2 id="rules">9. What the agent may change</h2>
 <p>An agent told to raise a number will find the shortest way to raise it. The project therefore separates the exam from the student.</p></div>
-<div class="cols"><div><h3>Fixed: <code>prepare.py</code> and <code>run.py</code></h3><ul><li>CIFAR-10 and how it is split</li><li>How views are cropped and coloured</li><li>300 seconds of training per run</li><li>The linear probe, with at most 512 features, so width alone cannot buy score</li></ul></div>
+<div class="cols"><div><h3>Fixed: <code>benchmark/</code></h3><ul><li>CIFAR-10 and how it is split</li><li>How views are cropped and coloured</li><li>300 seconds of training per run</li><li>The linear probe, with at most 512 features, so width alone cannot buy score</li></ul></div>
 <div><h3>Free for the agent: <code>train.py</code></h3><ul><li>The architecture of the encoder and projector</li><li>The objective, as long as it stays a JEPA without labels or pixel reconstruction</li><li>Optimizer, schedule and batch size</li><li>How many global and local views to use</li></ul></div></div>
 <div class="col"><p>The loop also rejects code that imports other modules, reads files or reaches into the harness. This blocks shortcuts but is not a sandbox. You steer the research through <code>program.md</code>, the agent’s instructions.</p>
 <h2 id="run">10. How to run it</h2>
 <div class="cmd"><p>One experiment with the baseline, no agent:</p><pre>uv sync
-uv run prepare.py
-uv run run.py --target 0.60</pre></div>
-<div class="cmd"><p>Ten experiments with Claude Code on your subscription, after ten baseline runs of five minutes each to measure the noise. Add <code>--agent api</code> to use an API key instead:</p><pre>uv run loop.py --tag first --experiments 10</pre></div>
-<div class="cmd"><p>Continue after an interruption. Every finished run is on record in <code>runs/first/runs.json</code>, so only the one that was cut off starts again:</p><pre>uv run loop.py --tag first --resume --experiments 10</pre></div>
-<div class="cmd"><p>After every experiment the loop also rewrites <code>LEADERBOARD.md</code>, which lists the best versions, what worked and what did not. For loss curves and code comparisons, log to a local MLflow database:</p><pre>uv run --extra mlflow loop.py --tag second --mlflow</pre></div>
+uv run jepa-prepare
+uv run jepa-run --target 0.60</pre></div>
+<div class="cmd"><p>Ten experiments with Claude Code on your subscription, after ten baseline runs of five minutes each to measure the noise. Add <code>--agent api</code> to use an API key instead:</p><pre>uv run jepa-loop --tag first --experiments 10</pre></div>
+<div class="cmd"><p>Continue after an interruption. Every finished run is on record in <code>runs/first/runs.json</code>, so only the one that was cut off starts again:</p><pre>uv run jepa-loop --tag first --resume --experiments 10</pre></div>
+<div class="cmd"><p>After every experiment the loop also rewrites <code>LEADERBOARD.md</code>, which lists the best versions, what worked and what did not. For loss curves and code comparisons, log to a local MLflow database:</p><pre>uv run --extra mlflow jepa-loop --tag second --mlflow</pre></div>
 <div class="cmd"><p>Train on a rented Modal GPU, and stop before this month’s spending passes 20 dollars. The baseline is too small to fill a GPU, so first compare model sizes, then save the settings you pick as a copy of <code>train.py</code>:</p><pre>uv run tools/gpu_bench.py --max-usd 2
-uv run loop.py --tag gpu1 --modal --max-usd 20 --baseline my_gpu_train.py</pre></div>
+uv run jepa-loop --tag gpu1 --modal --max-usd 20 --baseline my_gpu_train.py</pre></div>
 <h2 id="status">11. Current status</h2>
 <p>As of 23 December 2026 the loop, the baseline and the CPU dry run work. The current keep rule has only been simulated and covered by tests so far. Two things have not happened yet: a run on a real GPU, and a run in which the agent chooses its own experiments from start to finish. The baseline is also sized for a CPU. For scale, EB-JEPA reports 91% on CIFAR-10 with a larger network after 300 epochs.<sup><a href="#r5">5</a></sup></p></div>
 <div class="col"><h2 id="limits">12. Assumptions and limits</h2>
@@ -298,7 +298,7 @@ function drawArch(){const m=+document.querySelector('[name=ar]:checked').value,b
 document.querySelectorAll('[name=ar]').forEach(r=>r.onchange=drawArch);
 $('arPlay').onclick=()=>{$('arPlay').textContent=$('archSvg').classList.toggle('run')?'Pause':'Play'};
 
-/* Views, following random_view() in prepare.py */
+/* Views, following random_view() in preprocessing.py */
 let vi=PICK;
 function makeView(size,lo,hi){const u=(a,b)=>a+(b-a)*rnd(),area=u(lo,hi),r=Math.exp(u(Math.log(3/4),Math.log(4/3))),w=Math.min(1,Math.sqrt(area*r)),h=Math.min(1,Math.sqrt(area/r)),x=u(0,1-w),y=u(0,1-h),flip=rnd()<.5,jit=rnd()<.8;
   const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d',{willReadFrequently:true});g.save();if(flip){g.translate(size,0);g.scale(-1,1)}
@@ -411,7 +411,7 @@ const move=d=>{let q=(le-1)*5+ls+d;q=clamp(q,0,19);le=1+Math.floor(q/5);ls=q%5;d
 const lp=player($('lpS'),$('lpPlay'),t=>{if(t-lt>1700){lt=t;move(1);if(le===4&&ls===4)lp.set(false)}},false);
 $('lpPlay').onclick=()=>{if(!lp.on){if(le===4&&ls===4){le=1;ls=0;drawLoop()}lt=performance.now()}lp.set(!lp.on)};$('lpPrev').onclick=()=>{lp.set(false);move(-1)};$('lpNext').onclick=()=>{lp.set(false);move(1)};figure($('lp'),drawLoop);
 
-/* Luck: the rule in decide.py, without the recheck. screen and stop are SCREEN_SE and STOP_SE. */
+/* Luck: the rule in keep_rule.py, without the recheck. screen and stop are SCREEN_SE and STOP_SE. */
 const Q=20000,nz=Float32Array.from({length:Q*6},gauss),RULES=[{screen:0,stop:.5},{screen:1,stop:1}];
 function judge(gain,sd,{screen,stop}){let screened=0,kept=0,runs=0;
   for(let i=0;i<Q;i++){const best=nz[6*i]*sd/2;runs++;if(nz[6*i+1]*sd+gain<best-screen*sd){screened++;continue}

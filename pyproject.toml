@@ -21,8 +21,17 @@ mlflow = [
 [dependency-groups]
 dev = ["pytest>=8.0"]
 
-[tool.uv]
-package = false
+[project.scripts]
+jepa-prepare = "auto_research_jepa.benchmark.data:main"
+jepa-run = "auto_research_jepa.benchmark.run:main"
+jepa-loop = "auto_research_jepa.research.cli:main"
+jepa-leaderboard = "auto_research_jepa.reporting.leaderboard:main"
+jepa-mlflow = "auto_research_jepa.reporting.mlflow_log:main"
+
+[build-system]
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = [".", "tools"]   # train.py and the scripts, which are not part of the package

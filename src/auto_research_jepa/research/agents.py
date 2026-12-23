@@ -14,7 +14,7 @@ from pathlib import Path
 
 MODEL = "claude-opus-5-6"
 AGENT_TIMEOUT = 1800
-CONTEXT_FILES = ["program.md", "prepare.py", "run.py", "train.py", "results.tsv", "last_run.log"]
+CONTEXT_FILES = ["program.md", "benchmark/*.py", "train.py", "results.tsv", "last_run.log"]
 
 META = {
     "title": {"type": "string", "description": "The change in at most 12 words, no tabs or newlines"},
@@ -46,7 +46,7 @@ def _schema(properties):
 def claude_code(workspace: Path, situation: str, model: str, effort: str) -> Proposal:
     """Headless Claude Code edits train.py in the workspace. It has file tools only, no shell."""
     prompt = (
-        "Follow program.md. Read results.tsv, train.py, prepare.py and run.py, then edit train.py "
+        "Follow program.md. Read results.tsv, train.py and the files in benchmark/, then edit train.py "
         f"for exactly one new experiment.\n\n{situation}"
     )
     command = [
@@ -96,8 +96,8 @@ def api(workspace: Path, situation: str, model: str, effort: str) -> Proposal:
     import anthropic
 
     files = "\n\n".join(
-        f'<file name="{name}">\n{(workspace / name).read_text()}\n</file>'
-        for name in CONTEXT_FILES if (workspace / name).exists()
+        f'<file name="{path.relative_to(workspace)}">\n{path.read_text()}\n</file>'
+        for pattern in CONTEXT_FILES for path in sorted(workspace.glob(pattern))
     )
     schema = _schema({**META, "train_py": {"type": "string", "description": "The complete new train.py"}})
     try:

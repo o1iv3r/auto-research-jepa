@@ -1,12 +1,12 @@
 """
 Flexible part of the benchmark: model, objective, optimizer, training loop.
 
-This is the only file the agent edits. The contract with the harness (run.py):
+This is the only file the agent edits. The contract with the harness (benchmark/run.py):
 
     train(task) -> encoder
 
 `encoder` is an nn.Module that maps normalized images (B, 3, 32, 32) to features (B, D)
-with D <= 512. Everything else is free. See `Task` in prepare.py for what `task` offers.
+with D <= 512. Everything else is free. See `Task` in benchmark/task.py for what `task` offers.
 
 Baseline: LeJEPA (https://arxiv.org/abs/2511.08544) on a small ResNet. Views of the same
 image are pulled towards their mean embedding, and SIGReg pushes the embeddings towards an
@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-# Hyperparameters. Upper-case names can be overridden with `run.py --set NAME=VALUE`.
+# Hyperparameters. Upper-case names can be overridden with `jepa-run --set NAME=VALUE`.
 WIDTH = 32             # channels of the first stage, doubled in each of the next two
 BLOCKS = 1             # residual blocks per stage
 STEM_STRIDE = 2        # 2 is about 4x cheaper than 1, needed on CPU

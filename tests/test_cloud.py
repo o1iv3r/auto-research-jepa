@@ -1,0 +1,165 @@
+"""Modal and the spending limit, without a Modal account."""
+
+import contextlib
+import json
+import shutil
+import subprocess
+import sys
+
+import pytest
+
+import gpu_bench
+from auto_research_jepa.cloud import modal_runner
+from auto_research_jepa.cloud.ledger import Ledger, RunnerError
+from auto_research_jepa.paths import BENCHMARK
+from auto_research_jepa.research import cli, keep_rule
+from auto_research_jepa.research.trainers import ModalTrainer
+from helpers import BASE, TRAIN_PY, candidates
+
+
+def funded(trainer, runner):
+    """The fake trainer with the containers and the spending limit of the real one."""
+    modal_trainer = ModalTrainer(1, runner)
+    trainer.series, trainer.check_funds = modal_trainer.series, modal_trainer.check_funds
+    return trainer
+
+
+def test_spending_never_passes_the_limit(runner, monkeypatch):
+    """Even if every run costs its worst case, the total stays below the limit."""
+    now = [0.0]
+    monkeypatch.setattr(modal_runner.time, "monotonic", lambda: now[0])
+    calls = []
+
+    def call(*_):
+        calls.append(1)
+        now[0] += modal_runner.CALL_LIMIT
+        return {"log": "ok", "result": '{"val_acc": 0.5}'}
+
+    monkeypatch.setattr(runner, "_call", call)
+    with pytest.raises(RunnerError, match="spending limit"):
+        for _ in range(100):
+            runner.run("code", 300, 0, "x")
+    assert len(calls) == int(1.0 / runner.worst_case) and runner.ledger.spent() <= 1.0
+
+
+def test_seeds_of_one_experiment_share_a_container_but_experiments_do_not(make_loop, runner, monkeypatch):
+    now, apps, open_apps = [0.0], [], []
+    monkeypatch.setattr(modal_runner.time, "monotonic", lambda: now[0])
+
+    @contextlib.contextmanager
+    def app_run():
+        apps.append([])
+        open_apps.append(1)
+        now[0] += 30   # container start
+        yield
+        open_apps.pop()
+
+    class Call:
+        def get(self, timeout):
+            now[0] += 310
+            return {"log": "", "result": '{"val_acc": 0.5, "train_seconds": 300}'}
+
+    class Function:
+        def spawn(self, code, budget, seed, overrides):
+            apps[-1].append(seed)
+            return Call()
+
+    monkeypatch.setattr(modal_runner.app, "run", app_run)
+    monkeypatch.setitem(modal_runner.FUNCTIONS, "L4", Function())
+    runner.ledger.max_usd = 100
+    results = []
+    with runner.series():
+        for seed in range(3):
+            results.append(runner.run("a", 300, seed, "x")[0])
+            now[0] += 2   # the container waits for the next seed and costs money
+    assert not open_apps
+    runner.run("b", 300, 0, "x")
+    assert apps == [[0, 1, 2], [0]]
+    assert [r["paid_seconds"] for r in results] == [340, 312, 312]
+    assert runner.ledger.spent() == pytest.approx((340 + 312 + 312 + 340) * modal_runner.usd_per_second("L4"), abs=1e-4)
+
+    lp = make_loop({"base": BASE}, [])
+    lp.trainer = funded(lp.trainer, runner)
+    entered = []
+
+    @contextlib.contextmanager
+    def series():
+        entered.append(len(lp.trainer.ran))
+        yield
+
+    monkeypatch.setattr(runner, "series", series)
+    lp.run()
+    assert entered == [0] and len(lp.trainer.ran) == 3
+
+
+def test_gpu_bench_counts_images(runner, tiny_dataset, monkeypatch):
+    seen = []
+
+    def execute(code, budget, seed, overrides):
+        seen.append(list(overrides))
+        return modal_runner.execute(code, budget, seed, overrides, device="cpu")
+
+    monkeypatch.setattr(runner, "_call", execute)
+    runner.ledger.max_usd = 100
+    rows = list(gpu_bench.bench(runner, TRAIN_PY, [["BATCH_SIZE=64", "WIDTH=8"], ["NOPE=1"]], 1))
+    (_, result, speed, _), failed = rows
+    assert speed == pytest.approx(result["num_steps"] * 64 / result["train_seconds"]) and speed > 0
+    assert result["gpu_util"] is None and failed[1] is None
+    assert gpu_bench.batch_size(TRAIN_PY, []) == 128
+
+
+def test_interrupted_run_stays_booked_at_worst_case(runner, monkeypatch):
+    def interrupted(*_):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(runner, "_call", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        runner.run("code", 300, 0, "x")
+    assert runner.ledger.spent() == pytest.approx(runner.worst_case)
+
+
+def test_limit_counts_across_restarts_but_only_this_month(runner):
+    runner.ledger.book(0.3, "x")
+    again = Ledger(runner.ledger.path, max_usd=1.0)
+    again._write(again._entries() + [{"time": "2020-01-31T00:00:00+00:00", "usd": 99, "note": "old"}])
+    assert again.spent() == pytest.approx(0.3)
+
+
+def test_loop_stops_before_asking_the_agent_when_money_is_short(make_loop, runner):
+    lp = make_loop({"base": BASE}, candidates("a"))
+    lp.trainer = funded(lp.trainer, runner)
+    runner.ledger.max_usd = (keep_rule.CONFIRM_SEEDS + 0.5) * runner.worst_case   # one seed short
+    with pytest.raises(RunnerError):
+        lp.run()
+    assert [e["exp"] for e in lp.record.experiments] == ["exp_000"]
+
+
+def test_time_limits_fit_together():
+    longest = modal_runner.MAX_BUDGET * 1.5 + 200
+    assert longest < modal_runner.RUN_LIMIT < modal_runner.CALL_LIMIT
+
+
+@pytest.mark.parametrize("extra, message", [(["--modal"], "--max-usd"), (["--modal", "--max-usd", "5", "--budget", "9999"], "at most")])
+def test_modal_needs_a_limit(monkeypatch, capsys, extra, message):
+    monkeypatch.setattr(sys, "argv", ["jepa-loop", "--tag", "t", *extra])
+    with pytest.raises(SystemExit):
+        cli.main()
+    assert message in capsys.readouterr().err
+
+
+def test_modal_trainer_writes_the_same_files_as_the_local_one(runner, tmp_path, monkeypatch):
+    (tmp_path / "train.py").write_text("code")
+    monkeypatch.setattr(runner, "_call", lambda *_: {"log": "LOG", "result": '{"val_acc": 0.5}'})
+    trainer = ModalTrainer(300, runner)
+    assert trainer.train(tmp_path, 0)["val_acc"] == 0.5
+    assert (tmp_path / "seed0.log").read_text() == "LOG"
+    assert json.loads((tmp_path / "seed0.json").read_text())["val_acc"] == 0.5
+    monkeypatch.setattr(runner, "_call", lambda *_: {"log": "BROKEN", "result": None})
+    assert trainer.train(tmp_path, 1) is None and not (tmp_path / "seed1.json").exists()
+
+
+def test_data_download_runs_without_the_package(tmp_path):
+    """The Modal image runs data.py alone, before the rest of the package is there."""
+    shutil.copy(BENCHMARK / "data.py", tmp_path)
+    code = "import sys, data; assert not any(m.startswith('auto_research_jepa') for m in sys.modules)"
+    subprocess.run([sys.executable, "-c", code], cwd=tmp_path, check=True)
