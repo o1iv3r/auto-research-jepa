@@ -249,7 +249,8 @@ New ideas and the current best are treated alike: the higher average wins. The r
    replaced, that version is the best again.
 
 **Measured noise of one seed:** 0.18 points for `train_a10.py` on an A10 (ten seeds, average 78.8%, range 78.4% to
-79.1%, 23 December 2026). For `train.py` on a CPU it was about 0.77 points, from only three runs.
+79.1%, 23 December 2026). Over all versions with several seeds in the run `gpu1` it is 0.27 points, so later versions seem
+to vary more than the baseline. The loop still uses 0.18. For `train.py` on a CPU it was about 0.77 points, from only three runs.
 
 The rule keeps some changes that do nothing, in return for finding more small gains. From
 `uv run tools/simulate_keep_rule.py --sd 0.18` and `--sd 0.77`:
@@ -301,6 +302,30 @@ lambda 0.005, were not the best encoders. Here the probe takes about a minute on
 score and the loss is logged as a diagnostic. These were 100-second single-thread runs, so treat
 the numbers as an indication. Data: [`results/loss_vs_probe.tsv`](results/loss_vs_probe.tsv).
 
+## Results on the A10
+
+As of 25 December 2026 the agent has tried 35 ideas in the run `gpu1`, with 5 minutes of training per run, and 11 were
+kept. Validation accuracy rose from 78.76% (baseline, 10 seeds) to 88.49% (`exp_034`, 4 seeds). By type of change:
+
+| Type of change | Ideas kept | Gain in points |
+|---|---|---|
+| Architecture | 5 of 11 | +3.54 |
+| Optimizer | 1 of 5 | +2.68 |
+| Views and resolution | 2 of 8 | +1.88 |
+| BatchNorm recalibration | 1 of 1 | +0.91 |
+| Objective and projector | 2 of 10 | +0.72 |
+
+Each gain was measured on top of the earlier ones, over at least 4 seeds, so another order could split them differently.
+
+- **Progress has slowed down.** The largest gain, Muon instead of AdamW (+2.68), was the fourth idea. Of the 15 ideas
+  after `exp_021`, one was kept, with +0.25 ± 0.16 points (one standard error).
+- **Many dropped ideas are undecided.** 23 of 24 were dropped after a single seed, and for 13 of the 24 a gain of
+  zero is within one standard error.
+- **The final score is probably a little too high,** because the winners were chosen on the same validation images.
+  The test images have not been used for this run.
+
+All ideas with their code are in [`docs/results.html`](docs/results.html).
+
 ## Dry run on CPU
 
 One pass of the loop on 4 cores (Xeon 2.3 GHz with AMX), 5 minutes per run. This was
@@ -324,8 +349,8 @@ Final check on the test images, one seed each:
 | best of the dry run | 0.6584 | 120 s |
 
 Time to target has a resolution of 30 seconds here, the interval between probes. An untrained
-encoder of an earlier, similar shape scored about 0.42. `experiment/train.py` is still the baseline, so the
-first real run starts from scratch; the best version is
+encoder of an earlier, similar shape scored about 0.42. `experiment/train.py` is still the baseline;
+the best version is
 [`results/dryrun-cpu/best_train.py`](results/dryrun-cpu/best_train.py).
 
 For scale, EB-JEPA reports 91% on CIFAR-10 with a ResNet-18 after 300 epochs.

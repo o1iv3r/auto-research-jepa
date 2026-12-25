@@ -24,6 +24,16 @@
     "exp_023": {"type": "Architecture", "short": "Wider early stages"},
     "exp_024": {"type": "Objective and projector", "short": "32-dim embedding"},
     "exp_025": {"type": "Objective and projector", "short": "EMA projector target"},
-    "exp_026": {"type": "Optimizer", "short": "Fewer Muon iterations"}
+    "exp_026": {"type": "Optimizer", "short": "Fewer Muon iterations"},
+    "exp_027": {"type": "Objective and projector", "short": "Log-det covariance term"},
+    "exp_028": {"type": "Objective and projector", "short": "Nearest-neighbor positives"},
+    "exp_029": {"type": "Views and resolution", "short": "Mixed-image view"},
+    "exp_030": {"type": "Views and resolution", "short": "MixStyle"},
+    "exp_031": {"type": "Architecture", "short": "4x4 downsampling kernels"},
+    "exp_032": {"type": "Architecture", "short": "Partial convolution"},
+    "exp_033": {"type": "Optimizer", "short": "Averaged weights"},
+    "exp_034": {"type": "Architecture", "short": "Stride in second conv"},
+    "exp_035": {"type": "Optimizer", "short": "Lower Muon rate"},
+    "exp_036": {"type": "Architecture", "short": "Pool before second conv"}
   }
 }
