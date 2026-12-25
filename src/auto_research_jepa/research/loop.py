@@ -15,7 +15,7 @@ import shutil
 import time
 
 from auto_research_jepa.paths import ROOT
-from auto_research_jepa.reporting import leaderboard, mlflow_log
+from auto_research_jepa.reporting import leaderboard, mlflow_log, results_page
 from auto_research_jepa.research import agents, briefing, keep_rule
 from auto_research_jepa.research.code_rules import check_code
 from auto_research_jepa.research.record import RunRecord, scores, summary
@@ -175,6 +175,10 @@ class Loop:
             f"[{row['exp']}] {row['status']:8s} {row['val_acc'] or '-':7s} {row['gain']:8s} {row['title']}", flush=True
         )
         leaderboard.write(self.root)
+        try:
+            results_page.write(self.root)
+        except Exception as e:  # a page must never stop the research
+            print(f"docs/results.html was not updated: {type(e).__name__}: {e}", flush=True)
         if self.args.mlflow:
             try:
                 mlflow_log.sync(self.args.tag, self.root)

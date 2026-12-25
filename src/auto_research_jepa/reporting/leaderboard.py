@@ -1,7 +1,7 @@
 """
 Turn the run records into LEADERBOARD.md: the top 10, what worked and what did not.
 
-    uv run jepa-leaderboard                       # rebuild LEADERBOARD.md
+    uv run jepa-leaderboard                       # rebuild LEADERBOARD.md and docs/results.html
     uv run jepa-leaderboard --publish dec22       # copy a run to results/, so it can be committed
 
 The loop calls this after every experiment. It reads results/*/runs.json (committed) and
@@ -218,13 +218,16 @@ def publish(tag, root=ROOT):
 
 
 def main():
+    from auto_research_jepa.reporting import results_page  # which itself uses this module
+
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--publish", metavar="TAG", help="copy runs/TAG to results/TAG first")
     args = p.parse_args()
     if args.publish:
         publish(args.publish)
     write()
-    print(f"Wrote {ROOT / 'LEADERBOARD.md'}")
+    results_page.write()
+    print(f"Wrote {ROOT / 'LEADERBOARD.md'} and {ROOT / 'docs' / 'results.html'}")
 
 
 if __name__ == "__main__":

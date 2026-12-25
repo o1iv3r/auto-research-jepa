@@ -161,10 +161,19 @@ before, because scores would not be comparable otherwise. `--proposal` always ad
 what worked with the gain of each change, a table of what did not (worse, no clear difference, gain
 gone on recheck, crashed, rejected), and the progress of each run. Gains are measured against the best version at that time.
 Only the baseline and ideas with all 4 confirmation seeds are ranked, and only against runs on the same hardware with the
-same time budget. `runs/` is not in git, so to share a run, copy its record first:
+same time budget.
+
+**[`docs/results.html`](docs/results.html)** shows the same records, without the CPU dry run, as interactive charts: the best accuracy over time,
+the gain of every idea with its uncertainty, and which types of change the gains came from. Select a dot or a bar for the
+hypothesis and the code change. It is rewritten together with the leaderboard. The type and short name of each idea
+are in `results/idea_notes.json`; add new ideas there by hand, until then they appear as "Not sorted yet". The error bars
+use the spread between seeds of all versions with several seeds, not only the baseline's as the leaderboard does.
+
+`runs/` is not in git, so to share a run, copy its record first:
 
 ```bash
-uv run jepa-leaderboard --publish dec22      # runs/dec22 to results/dec22, then commit both
+uv run jepa-leaderboard                      # rebuild the leaderboard and the page
+uv run jepa-leaderboard --publish dec22      # the same, and copy runs/dec22 to results/dec22, then commit
 ```
 
 **MLflow**, optional and local, for loss curves, comparing runs and the code diff of each change:
@@ -204,7 +213,7 @@ src/auto_research_jepa/
 │   ├── trainers.py          train one seed, on this machine or on Modal
 │   └── record.py            runs.json, results.tsv, best/
 ├── cloud/                   GPU runs on Modal and the spending limit
-└── reporting/               leaderboard and local MLflow
+└── reporting/               leaderboard, results page and local MLflow
 tools/                       occasional studies: GPU choice, keep rule, loss as a score, explainer data
 tests/                       one file per area
 ```
