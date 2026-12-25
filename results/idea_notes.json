@@ -1,0 +1,29 @@
+{
+  "gpu1": {
+    "exp_001": {"type": "Architecture", "short": "Fourth stage"},
+    "exp_002": {"type": "Views and resolution", "short": "Four global views"},
+    "exp_003": {"type": "Views and resolution", "short": "Local views"},
+    "exp_004": {"type": "Optimizer", "short": "Muon"},
+    "exp_005": {"type": "Architecture", "short": "Deeper late stages"},
+    "exp_006": {"type": "Objective and projector", "short": "Wider projector"},
+    "exp_007": {"type": "Views and resolution", "short": "Train at 24x24"},
+    "exp_008": {"type": "Views and resolution", "short": "Progressive resizing"},
+    "exp_010": {"type": "Views and resolution", "short": "Eight global views"},
+    "exp_011": {"type": "Objective and projector", "short": "256-dim embedding"},
+    "exp_012": {"type": "Architecture", "short": "Third 8x8 block"},
+    "exp_013": {"type": "BatchNorm recalibration", "short": "Recalibrate BatchNorm"},
+    "exp_014": {"type": "Architecture", "short": "Average-pooled skips"},
+    "exp_015": {"type": "Architecture", "short": "Squeeze-and-excitation"},
+    "exp_016": {"type": "Views and resolution", "short": "Latent masking"},
+    "exp_017": {"type": "Optimizer", "short": "Higher Muon rate"},
+    "exp_018": {"type": "Objective and projector", "short": "SIGReg over past steps"},
+    "exp_019": {"type": "Architecture", "short": "GELU"},
+    "exp_020": {"type": "Objective and projector", "short": "SIGReg weight 0.02"},
+    "exp_021": {"type": "Objective and projector", "short": "SIGReg weight 0.01"},
+    "exp_022": {"type": "Objective and projector", "short": "Shorter projector"},
+    "exp_023": {"type": "Architecture", "short": "Wider early stages"},
+    "exp_024": {"type": "Objective and projector", "short": "32-dim embedding"},
+    "exp_025": {"type": "Objective and projector", "short": "EMA projector target"},
+    "exp_026": {"type": "Optimizer", "short": "Fewer Muon iterations"}
+  }
+}
