@@ -29,18 +29,18 @@ uv run jepa-run                                 # train and score the baseline o
 uv run jepa-loop --tag first --experiments 10   # let the agent work, needs Claude Code
 ```
 
-[Running it](docs/running.html) covers API keys, GPUs on Modal with a spending limit, and resuming.
+[Running it](https://o1iv3r.github.io/auto-research-jepa/running.html) covers API keys, GPUs on Modal with a spending limit, and resuming.
 
 ## Documentation
 
-The pages are in `docs/`. Open them in a browser, no server needed.
+Everything is on the [project site](https://o1iv3r.github.io/auto-research-jepa/). Its pages are in `docs/` and also open from there without a server.
 
-- [Explainer](docs/index.html): what a JEPA is and how the loop works, with interactive figures
-- [Methodology](docs/methodology.html): data, score, rules for the agent, and when a change is kept
-- [Experiments](docs/experiments.html): each research question with its script, settings and result
-- [Results](docs/results.html): every idea of the agent with its gain and code, also as a [leaderboard](LEADERBOARD.md)
-- [Code walkthrough](docs/implementation.html): the baseline line by line, then the best version
-- [Running it](docs/running.html): setup, options, costs
+- [Explainer](https://o1iv3r.github.io/auto-research-jepa/): what a JEPA is and how the loop works, with interactive figures
+- [Methodology](https://o1iv3r.github.io/auto-research-jepa/methodology.html): data, score, rules for the agent, and when a change is kept
+- [Experiments](https://o1iv3r.github.io/auto-research-jepa/experiments.html): each research question with its script, settings and result
+- [Results](https://o1iv3r.github.io/auto-research-jepa/results.html): every idea of the agent with its gain and code, also as a [leaderboard](LEADERBOARD.md)
+- [Code walkthrough](https://o1iv3r.github.io/auto-research-jepa/implementation.html): the baseline line by line, then the best version
+- [Running it](https://o1iv3r.github.io/auto-research-jepa/running.html): setup, options, costs
 
 ## Development
 
