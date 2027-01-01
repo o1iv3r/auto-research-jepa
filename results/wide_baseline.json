@@ -1,0 +1,79 @@
+{
+ "train": "train_a10.py",
+ "overrides": [
+  "WIDTH=128"
+ ],
+ "budget": 300,
+ "runs": [
+  {
+   "val_acc": 0.7832,
+   "train_loss": 0.0697,
+   "train_seconds": 300.2,
+   "total_seconds": 306.9,
+   "num_steps": 5006,
+   "encoder_params_k": 4891.3,
+   "peak_memory_mb": 1579,
+   "gpu_util": 99.6,
+   "gpu_power": 99.8,
+   "seed": 0,
+   "device": "cuda",
+   "paid_seconds": 322.5
+  },
+  {
+   "val_acc": 0.7786,
+   "train_loss": 0.06968,
+   "train_seconds": 300.1,
+   "total_seconds": 306.9,
+   "num_steps": 5091,
+   "encoder_params_k": 4891.3,
+   "peak_memory_mb": 1579,
+   "gpu_util": 99.7,
+   "gpu_power": 99.3,
+   "seed": 1,
+   "device": "cuda",
+   "paid_seconds": 320.0
+  },
+  {
+   "val_acc": 0.7864,
+   "train_loss": 0.06969,
+   "train_seconds": 300.1,
+   "total_seconds": 307.4,
+   "num_steps": 5067,
+   "encoder_params_k": 4891.3,
+   "peak_memory_mb": 1579,
+   "gpu_util": 99.6,
+   "gpu_power": 99.3,
+   "seed": 2,
+   "device": "cuda",
+   "paid_seconds": 321.2
+  },
+  {
+   "val_acc": 0.7784,
+   "train_loss": 0.06975,
+   "train_seconds": 300.1,
+   "total_seconds": 306.9,
+   "num_steps": 5125,
+   "encoder_params_k": 4891.3,
+   "peak_memory_mb": 1579,
+   "gpu_util": 99.6,
+   "gpu_power": 99.5,
+   "seed": 3,
+   "device": "cuda",
+   "paid_seconds": 325.8
+  },
+  {
+   "val_acc": 0.783,
+   "train_loss": 0.07105,
+   "train_seconds": 300.2,
+   "total_seconds": 307.0,
+   "num_steps": 4975,
+   "encoder_params_k": 4891.3,
+   "peak_memory_mb": 1579,
+   "gpu_util": 99.6,
+   "gpu_power": 99.7,
+   "seed": 4,
+   "device": "cuda",
+   "paid_seconds": 320.1
+  }
+ ]
+}

@@ -11,6 +11,8 @@ New to JEPAs? [`docs/index.html`](docs/index.html) explains the method and this 
 figures, and [`docs/implementation.html`](docs/implementation.html) walks through the PyTorch code of the baseline line
 by line. Open them in a browser, no server needed. `tools/record_explainer.py` recorded the training runs it shows.
 
+**[`docs/experiments.md`](docs/experiments.md)** lists every research question with the script, settings and results that answer it.
+
 ## Quick start
 
 Needs [uv](https://docs.astral.sh/uv/). `uv sync` installs the CPU build of PyTorch; the Modal image gets the
@@ -317,6 +319,8 @@ kept. Validation accuracy rose from 78.76% (baseline, 10 seeds) to 88.49% (`exp_
 
 Each gain was measured on top of the earlier ones, over at least 4 seeds, so another order could split them differently.
 
+- **Width alone does not explain the gain.** The baseline with `WIDTH=128` (4.9 million parameters, as many features as the
+  winner) reaches 78.19% over 5 seeds, slightly below the normal baseline. Longer training is not tested for it.
 - **Progress has slowed down.** The largest gain, Muon instead of AdamW (+2.68), was the fourth idea. Of the 15 ideas
   after `exp_021`, one was kept, with +0.25 ± 0.16 points (one standard error).
 - **Many dropped ideas are undecided.** 23 of 24 were dropped after a single seed, and for 13 of the 24 a gain of
