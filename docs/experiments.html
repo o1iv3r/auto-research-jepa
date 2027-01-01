@@ -68,8 +68,8 @@ an NVIDIA A10 on Modal. ± is one standard error over seeds.</p>
 <tr>
 <td><a href="#7-is-the-winner-better-only-because-it-is-larger">7</a></td>
 <td>Is the winner better only because it is larger?</td>
-<td>Not at five minutes: width alone gives 78.19%</td>
-<td>5 seeds</td>
+<td>No: width alone gives −0.6 points after 5 minutes and +1.0 after 80</td>
+<td>5 seeds, then 1 seed</td>
 <td>done</td>
 </tr>
 <tr>
@@ -77,7 +77,7 @@ an NVIDIA A10 on Modal. ± is one standard error over seeds.</p>
 <td>Does the gain hold with longer training and on the test images?</td>
 <td>Yes, but it halves: 91.18% against 86.06%</td>
 <td>1 seed per version</td>
-<td>wide baseline running</td>
+<td>done</td>
 </tr>
 <tr>
 <td><a href="#9-does-the-gain-carry-over-to-cifar-100">9</a></td>
@@ -429,7 +429,8 @@ explanation (FixRes). Only the encoder trained on small crops benefits. The winn
 <p><strong>Answer:</strong> no, width alone does not explain it. Four times the parameters and the same number of features as the winner
 do not help in five minutes. Too little training does not explain the gap to the winner either, which sees each image about
 as often, although in four views instead of two.</p>
-<p><strong>Limits:</strong> larger models usually need longer training, so the wide baseline may still catch up in 80 minutes. Question 8 tests that.
+<p><strong>Limits:</strong> larger models usually need longer training, so question 8 repeats the comparison with 80 minutes. There the wide baseline
+passes the normal one by 1.0 point but stays 4.2 points behind the winner (one seed each).
 It is also smaller than the winner, because the probe accepts no more than 512 features.</p>
 <h2 id="8-does-the-gain-hold-with-longer-training-and-on-the-test-images">8. Does the gain hold with longer training and on the test images?</h2>
 <ul>
@@ -467,22 +468,24 @@ It is also smaller than the winner, because the probe accepts no more than 512 f
 </tr>
 <tr>
 <td>Wide baseline</td>
-<td>running</td>
-<td></td>
-<td></td>
+<td>87.03%</td>
+<td>87.87%</td>
+<td>66 minutes</td>
 <td>1</td>
 </tr>
 </tbody>
 </table></div>
 <p><strong>Answer:</strong> yes, by 5.1 points on the test images, with a standard error of at most 0.45 from the choice of images. The lead is
 about half as large as after five minutes (9.7 points on the validation images), so a good part of the gain is faster
-learning. Early stopping never triggered. Both versions were best after 66 minutes and did not improve in the last 14; the winner fell
+learning. Early stopping never triggered. All three versions were best after 66 minutes and did not improve in the last 14; the winner fell
 from 91.9% to 91.3% on the validation images.</p>
-<p>Validation is 0.6 to 0.7 points above test for both versions. Part of that is expected, since the checkpoint was the best of about
+<p>Width explains about a fifth of that lead in this run: the wide baseline is 1.0 point above the normal one and 4.2 points below the
+winner. Each difference has a standard error of at most 0.5 from the choice of images, so the 1.0 point is uncertain with one seed.</p>
+<p>Validation is 0.6 to 0.8 points above test for all three versions. Part of that is expected, since the checkpoint was the best of about
 40 on those images. It is no larger for the winner, so there is no sign that the loop fitted them in particular.</p>
 <p>The wide baseline was added before any test score was known. The curves are in <a href="results.html"><code>results.html</code></a>.</p>
 <p><strong>Limits:</strong> one seed each, so the spread between seeds is unknown at this length. No version was tuned for longer training.</p>
 <h2 id="9-does-the-gain-carry-over-to-cifar-100">9. Does the gain carry over to CIFAR-100?</h2>
-<p><strong>Planned, not started.</strong> The full plan is in <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/TODO.md">TODO.md</a>: winner, baseline and, depending on question 7, the wide baseline. Fixed training
+<p><strong>Planned, not started.</strong> The full plan is in <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/TODO.md">TODO.md</a>: winner, baseline and, depending on question 8, the wide baseline. Fixed training
 time instead of early stopping, because without validation images the stopping point would be chosen on the test images.</p>
 </main></body></html>
