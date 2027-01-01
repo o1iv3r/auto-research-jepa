@@ -98,11 +98,24 @@ def describe(tag, state, notes, root):
     }
 
 
+def final_checks(root):
+    """Results of tools/confirm_winner.py: winner and baseline trained for longer, scored once on the test images."""
+    checks = []
+    for path in sorted((root / "results").glob("*/winner.json")):
+        baseline = path.with_name("baseline.json")
+        if baseline.exists():
+            sides = {"winner": json.loads(path.read_text()), "baseline": json.loads(baseline.read_text())}
+            checks.append({"name": path.parent.name, **sides})
+    return checks
+
+
 def render(records, notes, root=ROOT):
     shown = {tag: state for tag, state in records.items() if tag not in LEFT_OUT}
     runs = [run for tag, state in shown.items() if (run := describe(tag, state, notes, root))]
     runs.sort(key=lambda run: -len(run["entries"]))
-    data = json.dumps({"runs": runs, "unsorted": UNSORTED}).replace("<", "\\u003c")  # cannot end the script element
+    data = json.dumps({"runs": runs, "final": final_checks(root), "unsorted": UNSORTED}).replace(
+        "<", "\\u003c"
+    )  # cannot end the script element
     return TEMPLATE.read_text().replace("__DATA__", data)
 
 

@@ -59,6 +59,12 @@ pre .add{background:color-mix(in srgb,var(--t3) 20%,transparent)}pre .del{backgr
 <figcaption id="barCap"></figcaption></figure>
 <p class="note" id="noScore"></p>
 
+<section id="final" hidden><h2>Final check on the test images</h2>
+<p id="finText"></p>
+<div class="scroll"><table><thead><tr><th>Version</th><th class="num">Test accuracy %</th><th class="num">Validation %</th><th class="num">Training, minutes</th><th class="num">Best after, minutes</th><th class="num">Seeds</th></tr></thead><tbody id="finRows"></tbody></table></div>
+<figure><svg id="finChart" role="img" aria-label="Validation accuracy of winner and baseline during the longer training"></svg>
+<figcaption id="finCap"></figcaption></figure></section>
+
 <details><summary>All experiments as a table</summary><div class="scroll"><table><thead><tr><th>Experiment</th><th>Change</th><th>Type</th><th>Result</th><th class="num">Accuracy %</th><th class="num">Gain</th><th class="num">± error</th><th class="num">Seeds</th></tr></thead><tbody id="rows"></tbody></table></div></details>
 <p class="note" style="margin-top:28px"><a href="index.html">How the method and the loop work</a></p>
 </main>
@@ -164,9 +170,30 @@ function text(){const E=run.entries,base=E[0],best=by[run.best],ideas=E.length-1
   $('stairCap').textContent='Validation accuracy of the linear probe. Large dots are averages. '+(run.screened?'For ideas with several seeds they leave out the first one, which only decides whether an idea gets more. ':'')+'Select a dot for the hypothesis and the code.';
   $('barCap').textContent='Percentage points against the best version at that time. '+(run.sd?`The standard error uses the spread between seeds over all versions with several seeds, ${pct(run.sd)} points. If the line crosses zero or comes close to it, the idea is undecided. `:'')+'Select a bar for the hypothesis and the code.';
   const none=E.filter(e=>e.gain==null&&e.status!=='baseline');$('noScore').textContent=none.length?'Without a score: '+none.map(e=>`${e.short} (${verdict(e).toLowerCase()})`).join(', ')+'.':''}
-function draw(){split();stairs();bars()}
+const SIDES=[['winner','Winner','var(--ink)'],['baseline','Baseline','var(--t0)']],fin=D.final.at(-1),minutes=s=>(s/60).toFixed(0);
+function finalText(){if(!fin)return;$('final').hidden=false;const w=fin.winner,b=fin.baseline,gap=w.test_acc-b.test_acc,error=Math.sqrt(w.test_acc*(1-w.test_acc)/1e4+b.test_acc*(1-b.test_acc)/1e4);
+  $('finText').textContent=`The winner and the baseline were trained again for up to ${minutes(w.budget)} minutes, with one seed each, and then scored once on 10,000 test images that no decision had used. The winner reached ${pct(w.test_acc)}%, the baseline ${pct(b.test_acc)}%, a difference of ${pts(gap)} points. Its standard error from the choice of test images is at most about ${pct(error)} points. The spread between seeds is not known for runs this long.`;
+  for(const [k,name] of SIDES){const r=html($('finRows'),'tr');html(r,'td','',name);[pct(fin[k].test_acc),pct(fin[k].val_acc),minutes(fin[k].trained_seconds)+(fin[k].stopped_early?', stopped early':''),minutes(fin[k].best_at_seconds),1].forEach(v=>html(r,'td','num',v))}
+  $('finCap').textContent='Validation accuracy along the way. Dots mark the checkpoint that was tested, chosen on these validation images. The learning rate falls to zero at the end of the time budget, so scores before that are not final. The baseline keeps the settings chosen for five minutes, as the winner does, and neither was tuned for longer training.'}
+function finalChart(){if(!fin)return;const s=$('finChart'),W=s.clientWidth,H=W<600?280:340,L=40,R=78,T=30,B=42;s.replaceChildren();s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.style.height=H+'px';
+  const all=SIDES.flatMap(([k])=>fin[k].curve.map(c=>100*c[2])),step=[.5,1,2,5,10].find(k=>(Math.max(...all)-Math.min(...all))/k<=7)||20,lo=Math.floor(Math.min(...all)/step)*step,hi=Math.ceil(Math.max(...all)/step)*step,end=fin.winner.budget;
+  const X=t=>L+(W-L-R)*t/end,Y=v=>H-B-(H-T-B)*(100*v-lo)/(hi-lo);
+  for(let v=lo;v<=hi+1e-9;v+=step){el(s,'line',{x1:L,x2:W-R,y1:Y(v/100),y2:Y(v/100),stroke:'var(--grid)'});el(s,'text',{x:L-8,y:Y(v/100)+4,'text-anchor':'end'},+v.toFixed(1))}
+  for(let i=0;i<=4;i++)el(s,'text',{x:X(end*i/4),y:H-B+20,'text-anchor':'middle'},+(end*i/240).toFixed(1));
+  el(s,'text',{x:0,y:12},'Validation accuracy, %');el(s,'text',{x:W-R,y:H-4,'text-anchor':'end'},'Minutes of training');
+  const cross=el(s,'line',{y1:T,y2:H-B,stroke:'var(--soft)',visibility:'hidden'});
+  for(const [k,name,colour] of SIDES){const c=fin[k].curve,last=c.at(-1),best=c.find(p=>Math.abs(p[0]-fin[k].best_at_seconds)<.11)||last;
+    el(s,'path',{d:'M'+c.map(p=>`${X(p[0])} ${Y(p[2])}`).join('L'),fill:'none',stroke:colour,'stroke-width':2,'stroke-linejoin':'round','stroke-linecap':'round'});
+    el(s,'circle',{cx:X(best[0]),cy:Y(best[2]),r:5,fill:colour,stroke:'var(--bg)','stroke-width':2});el(s,'text',{x:X(last[0])+10,y:Y(last[2])+4,class:'b'},name)}
+  s.onpointermove=p=>{const t=(p.clientX-s.getBoundingClientRect().left-L)/(W-L-R)*end,near=k=>fin[k].curve.reduce((a,b)=>Math.abs(b[0]-t)<Math.abs(a[0]-t)?b:a),x=X(near('winner')[0]),box=$('tip');
+    cross.setAttribute('x1',x);cross.setAttribute('x2',x);cross.setAttribute('visibility','visible');box.replaceChildren();
+    for(const [k,name] of SIDES){const c=near(k);html(box,'span','',`${name}: ${pct(c[2])}% after ${minutes(c[0])} min`)}
+    box.style.display='block';const r=box.getBoundingClientRect();box.style.left=Math.max(8,Math.min(innerWidth-r.width-8,p.clientX+14))+'px';box.style.top=(p.clientY+r.height+22>innerHeight?p.clientY-r.height-12:p.clientY+16)+'px'};
+  s.onpointerleave=()=>{cross.setAttribute('visibility','hidden');hide()}}
+function draw(){split();stairs();bars();finalChart()}
 function choose(r){run=r;by=Object.fromEntries(r.entries.map(e=>[e.exp,e]));only=null;[...$('runs').children].forEach((b,i)=>b.setAttribute('aria-pressed',D.runs[i]===r));text();table();draw()}
 D.runs.forEach(r=>{const b=html($('runs'),'button','',r.tag);b.type='button';b.onclick=()=>choose(r)});$('runCtl').hidden=D.runs.length<2;
 [...$('sort').children].forEach(b=>b.onclick=()=>{sort=b.dataset.s;[...$('sort').children].forEach(c=>c.setAttribute('aria-pressed',c===b));bars()});
+finalText();
 if(D.runs.length){choose(D.runs[0]);let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;draw()}});document.fonts.ready.then(draw)}else $('lede').textContent='No finished experiments yet.';
 </script></body></html>

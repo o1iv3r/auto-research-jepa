@@ -104,3 +104,13 @@ def test_records_of_the_old_rule_are_still_readable():
     judged = leaderboard.judge(state)
     assert [e["verdict"] for e in judged] == ["baseline", "no clear difference", "kept", "no clear difference", "kept"]
     assert sum(e["complete"] for e in judged) == 4
+
+
+def test_results_page_shows_the_final_check_once_both_sides_exist(finished_loop, tmp_path):
+    state, folder = {"t": finished_loop.record.state}, tmp_path / "results" / "confirm"
+    folder.mkdir(parents=True)
+    (folder / "winner.json").write_text('{"test_acc": 0.9}')
+    assert page_data(results_page.render(state, {}, tmp_path))["final"] == []
+    (folder / "baseline.json").write_text('{"test_acc": 0.8}')
+    final = page_data(results_page.render(state, {}, tmp_path))["final"]
+    assert [(f["name"], f["winner"]["test_acc"], f["baseline"]["test_acc"]) for f in final] == [("confirm", 0.9, 0.8)]

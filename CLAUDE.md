@@ -14,8 +14,9 @@ uv run ruff check --fix && uv run ruff format
 - `src/auto_research_jepa/benchmark/` is fixed. Changing it makes old and new scores incomparable, so ask first.
 - `experiment/program.md` is the research agent's prompt. The `train.py` it mentions is the agent's working copy,
   whichever file the loop started from.
-- Modal runs cost money. Start one only when asked, always with `--max-usd`, and never two at once: they share
-  `runs/modal_spend.json`.
+- Modal runs cost money. Start one only when asked, always with `--max-usd`. Runs that do not depend on each other may
+  go in parallel: each has its own container, and `runs/modal_spend.json` is locked while it is changed. Every open run is
+  booked at its worst case, so the limit needs room for all of them. Never run two loops on the same tag.
 - Do not edit or delete anything in `runs/`. It is not in git and holds the only copy of the results.
   `LEADERBOARD.md` is generated.
 - Test images are for one final check, never for decisions.

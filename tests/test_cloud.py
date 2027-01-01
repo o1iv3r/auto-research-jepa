@@ -5,12 +5,13 @@ import json
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
 import gpu_bench
-from auto_research_jepa.cloud import modal_runner
+from auto_research_jepa.cloud import long_run, modal_runner
 from auto_research_jepa.cloud.ledger import Ledger, RunnerError
 from auto_research_jepa.paths import BENCHMARK
 from auto_research_jepa.research import cli, keep_rule
@@ -251,3 +252,42 @@ def test_data_download_runs_without_the_package(tmp_path):
     shutil.copy(BENCHMARK / "data.py", tmp_path)
     code = "import sys, data; assert not any(m.startswith('auto_research_jepa') for m in sys.modules)"
     subprocess.run([sys.executable, "-c", code], cwd=tmp_path, check=True)
+
+
+def test_parallel_runs_do_not_lose_bookings(tmp_path):
+    def book_and_correct(i):
+        ledger = Ledger(tmp_path / "spend.json", 100)  # one per run, like separate processes
+        ledger.correct(ledger.book(1.0, str(i)), 0.01 * i)
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(book_and_correct, range(40)))
+    entries = json.loads((tmp_path / "spend.json").read_text())
+    assert {e["note"]: e["usd"] for e in entries} == {str(i): round(0.01 * i, 5) for i in range(40)}
+
+
+def test_early_stopping_keeps_the_best_encoder(monkeypatch):
+    accuracies = iter([0.5, 0.7, 0.6, 0.6, 0.9])
+    monkeypatch.setattr("auto_research_jepa.benchmark.probe.linear_probe", lambda *_: next(accuracies))
+    monitor = long_run.Monitor(SimpleNamespace(), None, None, budget=100, probes=10, patience=0.2)
+    task = SimpleNamespace(steps=1)
+    with pytest.raises(long_run.EarlyStop):
+        for t in range(5, 101, 5):
+            monitor.on_report(task, {"t": t}, [], t)
+    assert monitor.best == (0.7, 20, {"t": 20}) and monitor.curve[-1][0] == 40
+
+
+def test_long_run_returns_the_weights_in_pieces(tmp_path, monkeypatch):
+    weights = bytes(range(256)) * 10
+    monkeypatch.setattr(long_run, "CHUNK", 1000)
+    monkeypatch.setattr(long_run, "WEIGHTS", tmp_path / "encoder.pt")
+    monkeypatch.setattr(long_run, "train_long", lambda *_: {"result": {"test_acc": 0.5}, "weights": weights})
+
+    class Function:
+        def spawn(self, *args):
+            return SimpleNamespace(get=lambda timeout: long_run.work(*args))
+
+    monkeypatch.setattr(long_run, "FUNCTIONS", (None, Function()))
+    ledger = Ledger(tmp_path / "spend.json", 10)
+    answer = long_run.run_on_modal(1, "code", 100, 0, 3, 0.5, ledger, "x")
+    assert answer["weights"] == weights and answer["result"]["test_acc"] == 0.5
+    assert ledger.spent() < long_run.worst_case(100)

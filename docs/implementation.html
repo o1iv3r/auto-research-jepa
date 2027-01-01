@@ -96,7 +96,7 @@ main{container-type:inline-size}@media(min-width:1100px){main pre{width:100cqw;f
 <header class="hero"><div class="wrap"><h1>LeJEPA in PyTorch, line by line</h1>
 <p>A walk through <code>experiment/train_a10.py</code>, the 154-line file that trains this project’s baseline. The goal is that you could close it and write it again, and know why each line is there.</p></div></header>
 <div class="wrap lay"><nav class="toc" aria-labelledby="tocT"><h2 id="tocT">Contents</h2><ol>
-<li><a href="#step"><span>1</span>One training step</a></li><li><a href="#contract"><span>2</span>The contract</a></li><li><a href="#views"><span>3</span>The views</a></li><li><a href="#block"><span>4</span>The residual block</a></li><li><a href="#encoder"><span>5</span>The encoder</a></li><li><a href="#projector"><span>6</span>The projector</a></li><li><a href="#layout"><span>7</span>From views to z</a></li><li><a href="#inv"><span>8</span>The invariance term</a></li><li><a href="#sigreg"><span>9</span>SIGReg</a></li><li><a href="#balance"><span>10</span>Balancing the two</a></li><li><a href="#opt"><span>11</span>Optimizer and schedule</a></li><li><a href="#loop"><span>12</span>The loop and the GPU</a></li><li><a href="#after"><span>13</span>After training</a></li><li><a href="#rebuild"><span>14</span>Write it yourself</a></li></ol></nav>
+<li><a href="#step"><span>1</span>One training step</a></li><li><a href="#contract"><span>2</span>The contract</a></li><li><a href="#views"><span>3</span>The views</a></li><li><a href="#block"><span>4</span>The residual block</a></li><li><a href="#encoder"><span>5</span>The encoder</a></li><li><a href="#projector"><span>6</span>The projector</a></li><li><a href="#layout"><span>7</span>From views to z</a></li><li><a href="#inv"><span>8</span>The invariance term</a></li><li><a href="#sigreg"><span>9</span>SIGReg</a></li><li><a href="#balance"><span>10</span>Balancing the two</a></li><li><a href="#opt"><span>11</span>Optimizer and schedule</a></li><li><a href="#loop"><span>12</span>The loop and the GPU</a></li><li><a href="#after"><span>13</span>After training</a></li><li><a href="#winner"><span>14</span>The winning configuration</a></li><li><a href="#rebuild"><span>15</span>Write it yourself</a></li></ol></nav>
 <main>
 <div class="col"><p style="margin-top:40px">For the ideas behind the method, read <a href="index.html">the main explainer</a> first. This page is about the code. The excerpts are copied from the file with their line numbers. <code>experiment/train.py</code>, the CPU version, differs only in three settings: <code>WIDTH=32</code>, <code>STEM_STRIDE=2</code>, <code>BATCH_SIZE=128</code>.</p>
 <p>The examples marked <b>Try it</b> were run on a CPU, and the output shown is real. To follow along:</p>
@@ -400,7 +400,105 @@ $$T=B\int_{-3}^{3}\Bigl[\bigl(C(t)-e^{-t^2/2}\bigr)^2+S(t)^2\Bigr]\,e^{-t^2/2}\,
 <ol><li>switches the encoder to <code>eval()</code>, so that batch norm uses the running averages it collected in training. The features of a photo then no longer depend on its neighbours in the batch,</li><li>computes features for the 40,000 training photos and 10,000 validation photos, without augmentation,</li><li>fits a linear classifier on the training features, with labels, and reports its accuracy on the validation photos.</li></ol>
 <p>That is <code>val_acc</code>. The encoder’s weights never see a label.</p>
 
-<h2 id="rebuild">14. Write it yourself</h2>
+<h2 id="winner">14. The winning configuration</h2>
+<p>The baseline above is where the research agent started. After 35 ideas its best version is <code>exp_034</code>, with 88.49% validation accuracy over four seeds, against 78.76% for the baseline over ten. The method is still LeJEPA, and <code>sigreg</code> and the loss are unchanged. What changed is the network, the optimizer, the views and one step after training:</p></div>
+<div class="scroll"><table><tr><th>Part</th><th>Baseline</th><th>Winner</th><th>Gain in points</th></tr>
+<tr><td>Optimizer</td><td>AdamW</td><td>Muon for the hidden weights, AdamW for the rest</td><td>+2.68</td></tr>
+<tr><td>Crops in training</td><td>32 × 32</td><td>downsampled to 24 × 24, the probe stays at 32 × 32</td><td>+1.13</td></tr>
+<tr><td>Stages</td><td>3, ending with 256 channels at 8 × 8</td><td>4, ending with 512 channels at 4 × 4</td><td>+1.05</td></tr>
+<tr><td>Blocks per stage</td><td>1, 1, 1</td><td>0, 1, 2, 2 (first 1, 1, 1, 1)</td><td>+0.96</td></tr>
+<tr><td>Batch norm after training</td><td>running averages</td><td>recomputed on clean images</td><td>+0.91</td></tr>
+<tr><td>Activation</td><td>ReLU</td><td>GELU</td><td>+0.82</td></tr>
+<tr><td>Views × photos per step</td><td>2 × 256</td><td>4 × 128</td><td>+0.75</td></tr>
+<tr><td><code>LAMBDA</code></td><td>0.02</td><td>0.04 with four views, then 0.02, then 0.01</td><td>+0.56, +0.16</td></tr>
+<tr><td>Shortcut when downsampling</td><td>1 × 1 convolution with stride 2</td><td>average pooling, then 1 × 1 convolution</td><td>+0.47</td></tr>
+<tr><td>Stride and new channels</td><td>in the first convolution of a block</td><td>in the second</td><td>+0.25</td></tr></table></div>
+<div class="col"><p style="margin-top:14px">Each gain was measured on top of the versions before it, over at least four seeds, so another order would split them differently. The two smallest, +0.25 and +0.16, are only about one and a half standard errors above zero. A literature search found earlier work behind every one of them, part of it on supervised training, so none is a new idea. The line numbers below belong to <code>results/confirm-80min/winner_train.py</code>.</p>
+
+<h3>The block</h3>
+<pre class="src"><span>74</span>        self.conv1 = nn.Conv2d(c_in, c_in, 3, 1, 1, bias=False)
+<span>75</span>        self.bn1 = nn.BatchNorm2d(c_in)
+<span>76</span>        self.conv2 = nn.Conv2d(c_in, c_out, 3, stride, 1, bias=False)
+<span>77</span>        self.bn2 = nn.BatchNorm2d(c_out)
+<span>78</span>        self.skip = None
+<span>79</span>        if stride != 1 or c_in != c_out:
+<span>80</span>            <em># Average pooling before the 1x1 conv (ResNet-D): with a stride it would ignore 3 of 4 positions and alias.</em>
+<span>81</span>            pool = nn.AvgPool2d(stride) if stride != 1 else nn.Identity()
+<span>82</span>            self.skip = nn.Sequential(pool, nn.Conv2d(c_in, c_out, 1, bias=False), nn.BatchNorm2d(c_out))
+<span></span>    …
+<span>84</span>    def forward(self, x):
+<span></span>    …
+<span>86</span>        h = F.gelu(self.bn1(self.conv1(x)))
+<span>87</span>        h = self.bn2(self.conv2(h))
+<span>88</span>        return F.gelu(h + (x if self.skip is None else self.skip(x)))</pre>
+<ul class="ln"><li><b>74–76</b> In a downsampling block the first convolution now keeps size and channels, and the second does both changes. The first one therefore still sees every position. <code>Block(64, 128, 2)</code> has 119,424 parameters instead of 230,144.</li>
+<li><b>81–82</b> A 1 × 1 convolution with stride 2 would skip three of every four positions. Pooling first uses all of them. This is the shortcut of ResNet-D.</li>
+<li><b>86–88</b> GELU is a smooth ReLU that still passes some gradient for slightly negative inputs.</li></ul>
+
+<h3>Size and resolution</h3>
+<pre class="src"><span>41</span>BLOCKS = (0, 1, 2, 2)
+<span></span>    …
+<span>45</span>BATCH_SIZE = 128  <em># images per step, times GLOBAL_VIEWS = 512 crops, the same step cost as 256 x 2</em>
+<span>46</span>GLOBAL_VIEWS = 4  <em># 32x32 crops per image</em>
+<span></span>    …
+<span>49</span>TRAIN_SIZE = 24</pre>
+<p>A zero in <code>BLOCKS</code> leaves the stem as the only part of stage 1, because a block at full resolution is the most expensive one. The time goes into deeper stages instead. With 512 features the encoder has 8.4 million parameters, seven times as many as the baseline.</p>
+<pre class="src"><span>214</span>        views = task.views(BATCH_SIZE, GLOBAL_VIEWS, LOCAL_VIEWS)
+<span>215</span>        x = torch.cat(views[:GLOBAL_VIEWS])
+<span>216</span>        if TRAIN_SIZE != x.size(-1):
+<span>217</span>            x = F.interpolate(x, size=(TRAIN_SIZE, TRAIN_SIZE), mode="bilinear", align_corners=False, antialias=True)</pre>
+<p>Smaller crops cost 56% as much, so more steps fit into the time. They also fix a mismatch: a random crop that is scaled back up shows objects larger than they are in the whole photo, which is what the probe sees. At 24 × 24 the sizes roughly agree. A crop of 24 × 24 leaves the encoder as a 3 × 3 map, a photo of 32 × 32 as 4 × 4, and the average in line 106 accepts both.</p>
+
+<h3>Muon</h3>
+<pre class="src"><span>136</span>def orthogonalize(m):
+<span>137</span>    """Push all singular values of the matrix m towards 1 with Newton-Schulz iterations (Muon's coefficients)."""
+<span>138</span>    x = (m / (m.norm() + 1e-7)).bfloat16()
+<span>139</span>    tall = x.size(0) &gt; x.size(1)
+<span>140</span>    if tall:
+<span>141</span>        x = x.T
+<span>142</span>    for _ in range(MUON_ITERS):
+<span>143</span>        gram = x @ x.T
+<span>144</span>        gram_x = gram @ x
+<span>145</span>        x = 3.4445 * x - 4.7750 * gram_x + 2.0315 * (gram @ gram_x)
+<span>146</span>    return (x.T if tall else x).float()</pre>
+<p>For each weight matrix, gradient and momentum propose an update. Usually a few directions dominate it. <code>orthogonalize</code> pushes all its singular values towards 1, so that weak directions are learned too. Five rounds of matrix products do this without computing a singular value decomposition.</p>
+<pre class="src"><span>162</span>        for p, buf in zip(group["params"], self.momentum):
+<span>163</span>            grad = p.grad.flatten(1)
+<span>164</span>            buf.mul_(MUON_MOMENTUM).add_(grad)
+<span>165</span>            update = orthogonalize(grad + MUON_MOMENTUM * buf)
+<span>166</span>            scale = max(1, update.size(0) / update.size(1)) ** 0.5
+<span>167</span>            p.mul_(1 - group["lr"] * group["weight_decay"])
+<span>168</span>            p.add_(update.reshape(p.shape), alpha=-group["lr"] * scale)</pre>
+<ul class="ln"><li><b>163</b> A filter bank becomes a matrix with one row per output channel.</li>
+<li><b>164–165</b> Nesterov momentum, then the step above.</li>
+<li><b>167–168</b> Weight decay, then the update. Its size no longer depends on the size of the gradient, only on the learning rate.</li></ul>
+<pre class="src"><span>194</span>    hidden = [p for p in encoder.layers.parameters() if p.ndim &gt; 1]
+<span>195</span>    hidden += [p for p in projector[:-1].parameters() if p.ndim &gt; 1]
+<span>196</span>    hidden_ids = {id(p) for p in hidden}
+<span>197</span>    params = [p for p in [*encoder.parameters(), *projector.parameters()] if id(p) not in hidden_ids]
+<span>198</span>    muon = Muon(hidden, MUON_LR, WEIGHT_DECAY)</pre>
+<p>Muon takes the 15 weight matrices of the blocks and the hidden projector layers. The stem, the last projector layer and all vectors stay with AdamW. Both rates follow the same <code>lr_factor</code>.</p>
+
+<h3>Batch norm on clean images</h3>
+<pre class="src"><span>180</span>    norms = [m for m in encoder.modules() if isinstance(m, nn.BatchNorm2d)]
+<span>181</span>    encoder.train()
+<span>182</span>    for i in range(CALIBRATION_BATCHES):
+<span>183</span>        if task.done():
+<span>184</span>            break
+<span>185</span>        for m in norms:
+<span>186</span>            m.momentum = 1 / (i + 1)  <em># cumulative average, the first batch overwrites the old statistics</em>
+<span>187</span>        encoder(task.images(CALIBRATION_BATCH_SIZE))  <em># no autocast, like the probe</em></pre>
+<p>In <code>eval()</code> batch norm uses averages collected in training, where every image was cropped and recoloured. The probe sees plain photos. So after training, 40 batches of 500 plain photos go through the network once to replace these averages. No weight changes and no label is used.</p>
+<p>A separate test tried to find out why this helps. Each trained encoder was probed several times with the same weights and only other statistics, five seeds per column:</p></div>
+<div class="scroll"><table><tr><th>Statistics from</th><th>Trained at 24 × 24</th><th>Trained at 32 × 32</th></tr>
+<tr><td>Training, unchanged</td><td>87.95%</td><td>86.30%</td></tr>
+<tr><td>Augmented views, training size</td><td>−0.03 ± 0.03</td><td>+0.03 ± 0.03</td></tr>
+<tr><td>Augmented views, 32 × 32</td><td>+0.02 ± 0.06</td><td>0.00 ± 0.02</td></tr>
+<tr><td>Clean photos, training size</td><td>+0.76 ± 0.12</td><td>−0.11 ± 0.12</td></tr>
+<tr><td>Clean photos, 32 × 32 (the winner)</td><td>+0.77 ± 0.13</td><td>−0.11 ± 0.12</td></tr></table></div>
+<div class="col"><p style="margin-top:14px">Changes in points ± one standard error. What counts is that the photos are clean, not their size. That contradicts part of the comment in lines 62–63, which the agent wrote before this test. The step helps only the encoder trained on small crops, and why is open. <code>tools/bn_recalibration.py</code> repeats the test.</p>
+
+<h2 id="rebuild">15. Write it yourself</h2>
 <p>Reading creates the feeling of understanding, writing tests it. Open an empty file and go in this order. After each part, check yourself against the numbers before you go on:</p></div>
 <div class="scroll"><table><tr><th>Write</th><th>It is right if</th></tr>
 <tr><td><code>Block</code></td><td><code>Block(64, 128, 2)</code> turns (4, 64, 32, 32) into (4, 128, 16, 16) and has 230,144 parameters</td></tr>
