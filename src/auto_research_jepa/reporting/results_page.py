@@ -105,6 +105,9 @@ def final_checks(root):
         baseline = path.with_name("baseline.json")
         if baseline.exists():
             sides = {"winner": json.loads(path.read_text()), "baseline": json.loads(baseline.read_text())}
+            wide = path.with_name("wide_baseline.json")
+            if wide.exists():
+                sides["wide_baseline"] = json.loads(wide.read_text())
             checks.append({"name": path.parent.name, **sides})
     return checks
 

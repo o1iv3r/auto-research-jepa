@@ -166,20 +166,21 @@ explanation (FixRes). Only the encoder trained on small crops benefits. The winn
 do not help in five minutes. Too little training does not explain the gap to the winner either, which sees each image about
 as often, although in four views instead of two.
 
-**Limits:** larger models usually need longer training, so the wide baseline may still catch up in 80 minutes. That is not tested.
+**Limits:** larger models usually need longer training, so the wide baseline may still catch up in 80 minutes. Question 8 tests that.
 It is also smaller than the winner, because the probe accepts no more than 512 features.
 
 ## 8. Does the gain hold with longer training and on the test images?
 
 - **Script:** [`tools/confirm_winner.py`](../tools/confirm_winner.py)
-- **Settings:** winner and baseline, `--budget 4800` (80 minutes), `--probes 40`, `--patience 0.25`, `--seed 0`. Training stops after
+- **Settings:** winner, baseline and the wide baseline of question 7, `--budget 4800` (80 minutes), `--probes 40`, `--patience 0.25`, `--seed 0`. Training stops after
   20 minutes without a better validation score. The best checkpoint on the validation images is scored once on the test images.
-- **Command:** `uv run tools/confirm_winner.py --max-usd 6.5`
-- **Data:** `results/confirm-80min/`, written by the script: scores, curves, code and weights of both encoders
+- **Commands:** `uv run tools/confirm_winner.py --max-usd 6.5`, then
+  `uv run tools/confirm_winner.py --max-usd 10 --control wide_baseline --set WIDTH=128`
+- **Data:** `results/confirm-80min/`, written by the script: scores, curves, code and weights of each encoder
 
-**Running since 1 January 2027.** The scores will also appear in [`results.html`](results.html).
+**Running since 1 January 2027.** The wide baseline was added before any test score was known. The scores will also appear in [`results.html`](results.html).
 
-**Limits:** one seed each, so only a large gap counts. Neither version was tuned for longer training.
+**Limits:** one seed each, so only a large gap counts. No version was tuned for longer training.
 
 ## 9. Does the gain carry over to CIFAR-100?
 

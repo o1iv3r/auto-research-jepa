@@ -2,6 +2,7 @@
 Train the winner and the baseline for longer, with early stopping, and score both once on the test images.
 
     uv run tools/confirm_winner.py --max-usd 6                       # 80 minutes each, both at the same time
+    uv run tools/confirm_winner.py --max-usd 10 --control wide_baseline --set WIDTH=128    # one more model, same settings
     uv run tools/confirm_winner.py --local --budget 20 --probes 3    # quick check of this file, no Modal
 
 Early stopping and the choice of the checkpoint use the validation images. Writes results/<name>/ with the scores,
@@ -36,8 +37,17 @@ def main():
     p.add_argument("--probes", type=int, default=40, help="validation scores along the way")
     p.add_argument("--patience", type=float, default=0.25, help="stop after this share of the budget without a gain")
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--control", help="train only this: the baseline with the settings of --set, saved under this name")
+    p.add_argument("--set", action="append", default=[], metavar="NAME=VALUE", dest="overrides")
     args = p.parse_args()
     codes = {"winner": args.winner.read_text(), "baseline": args.baseline.read_text()}
+    if bool(args.control) != bool(args.overrides) or args.control in codes:
+        p.error("--control needs a new name and at least one --set")
+    if args.control:
+        changes = "".join(f"{name} = {value}\n" for name, _, value in (o.partition("=") for o in args.overrides))
+        codes = {
+            args.control: codes["baseline"] + "\n\n# Changed for this control by tools/confirm_winner.py\n" + changes
+        }
     settings = args.budget, args.seed, args.probes, args.patience
 
     from auto_research_jepa.cloud import long_run
@@ -57,11 +67,13 @@ def main():
     if args.budget > long_run.MAX_BUDGET or long_run.worst_case(args.budget) > MAX_USD_PER_RUN:
         p.error("--budget is too long")
     out = ROOT / "results" / args.name
-    if out.exists():
-        p.error(f"{out} exists, the test images were already used for this")
+    if any((out / f"{name}_train.py").exists() or (out / f"{name}.json").exists() for name in codes):
+        p.error(f"{out} has results already, the test images were used for this")
+    if out.exists() != bool(args.control):
+        p.error(f"{out}: a control belongs to an existing comparison, winner and baseline to a new one")
     ledger = Ledger(LEDGER_PATH, args.max_usd)
     ledger.check(len(codes) * long_run.worst_case(args.budget))
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
 
     def one(slot, name):
         note = f"{args.name}/{name}"
