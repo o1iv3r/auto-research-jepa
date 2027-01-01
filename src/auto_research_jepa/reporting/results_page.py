@@ -19,7 +19,6 @@ from auto_research_jepa.research.record import scores
 
 TEMPLATE = Path(__file__).with_name("results_page.html")
 UNSORTED = "Not sorted yet"
-LEFT_OUT = {"dryrun-cpu"}  # a test of the loop with ideas prepared in advance, still in LEADERBOARD.md
 
 
 def pooled_sd(entries):
@@ -113,8 +112,7 @@ def final_checks(root):
 
 
 def render(records, notes, root=ROOT):
-    shown = {tag: state for tag, state in records.items() if tag not in LEFT_OUT}
-    runs = [run for tag, state in shown.items() if (run := describe(tag, state, notes, root))]
+    runs = [run for tag, state in records.items() if (run := describe(tag, state, notes, root))]
     runs.sort(key=lambda run: -len(run["entries"]))
     data = json.dumps({"runs": runs, "final": final_checks(root), "unsorted": UNSORTED}).replace(
         "<", "\\u003c"

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Methodology</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head><body>
+<nav class="site" aria-label="Site"><a href="index.html">Explainer</a><a href="methodology.html" aria-current="page">Methodology</a><a href="experiments.html">Experiments</a><a href="results.html">Results</a><a href="implementation.html">Code walkthrough</a><a href="running.html">Running it</a><a href="https://github.com/o1iv3r/auto-research-jepa/">GitHub</a></nav>
+<main>
+<h1>Methodology</h1>
+<p>How a version is trained, scored and kept. For the ideas behind JEPAs, start with <a href="index.html">the explainer</a>.</p>
+<h2 id="one-experiment">One experiment</h2>
+<ol>
+<li>The agent reads the current best <code>train.py</code> and all results so far, and writes one new version with a hypothesis.</li>
+<li>The loop checks the code against the rules and trains it for five minutes.</li>
+<li>A linear probe scores the frozen encoder on validation images.</li>
+<li>The keep rule decides whether the new version becomes the best one.</li>
+</ol>
+<h2 id="data-and-score">Data and score</h2>
+<ul>
+<li><strong>Data.</strong> CIFAR-10: 40,000 training images without labels, 10,000 validation images for all decisions. The 10,000 official
+test images are for one final check, never for decisions.</li>
+<li><strong>Probe.</strong> Logistic regression on standardized features, solved with L-BFGS. It has no seed and nothing to tune. It accepts at
+most 512 features, so width alone cannot buy score.</li>
+<li><strong>Why not the training loss?</strong> It is a good guide only while the objective stays the same, and the agent may change the
+objective. <a href="experiments.html#1-can-the-training-loss-replace-the-probe-as-the-score">Experiment 1</a> has the numbers.</li>
+<li><strong>Time.</strong> Five minutes of wall clock are part of the task, so making a step faster counts as much as making it better. Scores are
+only comparable on the same hardware. The loop refuses to mix settings within one run.</li>
+</ul>
+<h2 id="what-is-fixed-and-what-is-free">What is fixed and what is free</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Fixed: <code>benchmark/</code></th>
+<th>Free for the agent: <code>experiment/train.py</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Data and split</td>
+<td>Architecture of encoder and projector</td>
+</tr>
+<tr>
+<td>How views are cropped and recolored</td>
+<td>How many global (32 × 32) and local (16 × 16) views</td>
+</tr>
+<tr>
+<td>Five minutes of training</td>
+<td>Optimizer, schedule, batch size</td>
+</tr>
+<tr>
+<td>The linear probe</td>
+<td>The objective, as long as it stays a JEPA without labels</td>
+</tr>
+</tbody>
+</table></div>
+<p>The agent has file tools in a throwaway directory and no shell. The loop rejects code that imports other modules, reads
+files or reaches into the harness. This stops shortcuts, but it is not a sandbox: a local run has your user's rights. On Modal the
+container has no network and no credentials.</p>
+<h2 id="when-a-change-is-kept">When a change is kept</h2>
+<p>New ideas and the current best are treated alike: the higher average wins. The rule is in
+<a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/src/auto_research_jepa/research/keep_rule.py"><code>keep_rule.py</code></a>.</p>
+<ol>
+<li><strong>Measure.</strong> The baseline runs with 10 seeds. Their standard deviation is the noise of one seed.</li>
+<li><strong>Screen.</strong> An idea gets one seed. It is dropped if that does not reach the average of the best.</li>
+<li><strong>Confirm.</strong> Otherwise it gets 4 fresh seeds. If their average is above that of the best, it is the new best. It is dropped early
+if they fall more than half a standard error behind. The first seed does not count, because it had to be high to get here.</li>
+<li><strong>Recheck.</strong> After every 5 further experiments the best gets 2 new seeds, at most twice. If its average is then no longer
+above that of the version it replaced, that version is the best again.</li>
+</ol>
+<p>On an A10 the noise of one seed is 0.18 points (10 seeds). A simulation shows what the rule does at that noise:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>True gain of an idea</th>
+<th>Kept</th>
+<th>Training runs per idea</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>−0.5 points</td>
+<td>0%</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>none</td>
+<td>25%</td>
+<td>2.5</td>
+</tr>
+<tr>
+<td>+0.5 points</td>
+<td>99%</td>
+<td>5.0</td>
+</tr>
+<tr>
+<td>+1 point</td>
+<td>100%</td>
+<td>5.0</td>
+</tr>
+</tbody>
+</table></div>
+<p>The rule accepts some useless changes in return for finding more small gains. <code>SCREEN_SE</code> and <code>STOP_SE</code> make it stricter or
+more patient; <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/simulate_keep_rule.py"><code>tools/simulate_keep_rule.py</code></a> shows the effect.</p>
+<h2 id="known-weaknesses">Known weaknesses</h2>
+<ul>
+<li><strong>Noise grows.</strong> Over all versions with several seeds it is 0.27 points, more than the 0.18 the rule assumes.</li>
+<li><strong>The same validation images decide everything.</strong> They add an error of about 0.3 to 0.4 points to a single score, which more seeds do not
+remove. A repeatable gain of a few tenths can still be specific to these images.</li>
+<li><strong>Winners are partly lucky,</strong> so the score of the best version is a little too high. The test images give the honest number.</li>
+</ul>
+<p>The explainer lists <a href="index.html#limits">the wider assumptions</a>.</p>
+<h2 id="where-things-are-in-the-code">Where things are in the code</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Folder</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/experiment/"><code>experiment/</code></a></td>
+<td><code>train.py</code> (sized for a CPU), <code>train_a10.py</code> (the GPU baseline) and <code>program.md</code>, the agent's instructions</td>
+</tr>
+<tr>
+<td><a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/src/auto_research_jepa/benchmark/"><code>src/auto_research_jepa/benchmark/</code></a></td>
+<td>Data, views, clock and probe. Fixed: a change makes old and new scores incomparable</td>
+</tr>
+<tr>
+<td><a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/src/auto_research_jepa/research/"><code>src/auto_research_jepa/research/</code></a></td>
+<td>The loop. Start reading at <code>loop.py</code></td>
+</tr>
+<tr>
+<td><a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/src/auto_research_jepa/cloud/"><code>src/auto_research_jepa/cloud/</code></a></td>
+<td>GPU runs on Modal and the spending limit</td>
+</tr>
+<tr>
+<td><a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/src/auto_research_jepa/reporting/"><code>src/auto_research_jepa/reporting/</code></a></td>
+<td>Leaderboard, results page, MLflow</td>
+</tr>
+<tr>
+<td><a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/tools/"><code>tools/</code></a></td>
+<td>The separate <a href="experiments.html">experiments</a></td>
+</tr>
+</tbody>
+</table></div>
+</main></body></html>

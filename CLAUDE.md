@@ -20,7 +20,10 @@ uv run ruff check --fix && uv run ruff format
 - Do not edit or delete anything in `runs/`. It is not in git and holds the only copy of the results.
   `LEADERBOARD.md` is generated.
 - Test images are for one final check, never for decisions.
-- After new results or changed settings, commands or rules, update `docs/index.html` and `README.md`. Say how many
+- After new results or changed settings, commands or rules, update the pages in `docs/` and, if the main result changes, `README.md`. Say how many
   seeds a number comes from.
-- `docs/implementation.html` quotes `experiment/train_a10.py` with line numbers. Update it when that file changes.
-- `TODO.md` is Oliver's personal list. Setup steps belong in the README.
+- `docs/implementation.html` quotes `experiment/train_a10.py` and, in section 14, `results/confirm-80min/winner_train.py` with
+  line numbers. Update it when they change.
+- `docs/` is the GitHub Pages site. Keep `README.md` short and put details there.
+- `docs/experiments.html` lists every research question with script, settings and result. Add new studies there.
+- `TODO.md` is Oliver's personal list. Setup steps belong in `docs/running.html`.

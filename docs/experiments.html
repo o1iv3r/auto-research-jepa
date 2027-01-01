@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Research questions and their evidence</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head><body>
+<nav class="site" aria-label="Site"><a href="index.html">Explainer</a><a href="methodology.html">Methodology</a><a href="experiments.html" aria-current="page">Experiments</a><a href="results.html">Results</a><a href="implementation.html">Code walkthrough</a><a href="running.html">Running it</a><a href="https://github.com/o1iv3r/auto-research-jepa/">GitHub</a></nav>
+<main>
+<h1>Research questions and their evidence</h1>
+<p>Each question with the script that tests it, its settings, the result and what the result does not show. Scores are
+linear-probe accuracy on frozen features. Unless it says otherwise: CIFAR-10, validation images, 300 seconds of training,
+an NVIDIA A10 on Modal. ± is one standard error over seeds.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Question</th>
+<th>Answer so far</th>
+<th>Evidence</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="#1-can-the-training-loss-replace-the-probe-as-the-score">1</a></td>
+<td>Can the training loss replace the probe as the score?</td>
+<td>Only while the objective stays the same</td>
+<td>16 settings, 1 seed each</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#2-which-gpu-and-model-size-suit-a-five-minute-run">2</a></td>
+<td>Which GPU and model size suit a five-minute run?</td>
+<td>A10, width 64, batch size 256</td>
+<td>3 sizes, 1 seed each</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#3-how-noisy-is-one-run-and-which-gains-can-the-keep-rule-find">3</a></td>
+<td>How noisy is one run, and which gains can the keep rule find?</td>
+<td>0.18 points; gains of 0.5 points are found</td>
+<td>10 seeds, then simulation</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#4-can-an-agent-improve-the-baseline">4</a></td>
+<td>Can an agent improve the baseline?</td>
+<td>Yes, from 78.76% to 88.49%</td>
+<td>35 ideas, 99 runs</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#5-are-the-changes-it-found-new">5</a></td>
+<td>Are the changes it found new?</td>
+<td>No, earlier work exists for all 11</td>
+<td>literature search</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#6-why-does-recalibrating-batch-norm-help">6</a></td>
+<td>Why does recalibrating batch norm help?</td>
+<td>Clean images matter, their size does not</td>
+<td>10 models, 5 seeds per size</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#7-is-the-winner-better-only-because-it-is-larger">7</a></td>
+<td>Is the winner better only because it is larger?</td>
+<td>Not at five minutes: width alone gives 78.19%</td>
+<td>5 seeds</td>
+<td>done</td>
+</tr>
+<tr>
+<td><a href="#8-does-the-gain-hold-with-longer-training-and-on-the-test-images">8</a></td>
+<td>Does the gain hold with longer training and on the test images?</td>
+<td>Yes, but it halves: 91.18% against 86.06%</td>
+<td>1 seed per version</td>
+<td>wide baseline running</td>
+</tr>
+<tr>
+<td><a href="#9-does-the-gain-carry-over-to-cifar-100">9</a></td>
+<td>Does the gain carry over to CIFAR-100?</td>
+<td></td>
+<td></td>
+<td>planned</td>
+</tr>
+</tbody>
+</table></div>
+<p>All commands run from the project folder. Those with <code>--max-usd</code> cost money.</p>
+<h2 id="1-can-the-training-loss-replace-the-probe-as-the-score">1. Can the training loss replace the probe as the score?</h2>
+<ul>
+<li><strong>Why it matters:</strong> a score from the loss would need no labels at all.</li>
+<li><strong>Script:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/loss_vs_probe.py"><code>tools/loss_vs_probe.py</code></a>, which trains <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/experiment/train.py"><code>experiment/train.py</code></a></li>
+<li><strong>Settings:</strong> every combination of <code>LAMBDA</code> 0.005, 0.02, 0.08, 0.3, <code>LR</code> 2e-4, 2e-3 and <code>WIDTH</code> 16, 32. CPU, 100 seconds,
+one thread and one seed per run.</li>
+<li><strong>Command:</strong> <code>uv run tools/loss_vs_probe.py --out runs/loss_vs_probe.tsv --jobs 4</code></li>
+<li><strong>Data:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/results/loss_vs_probe.tsv"><code>results/loss_vs_probe.tsv</code></a></li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Spearman correlation of low loss with high accuracy</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>all runs, raw loss</td>
+<td>0.53</td>
+</tr>
+<tr>
+<td>all runs, loss / λ^0.4 as in the LeJEPA paper</td>
+<td>0.86</td>
+</tr>
+<tr>
+<td>same λ, 4 runs each</td>
+<td>0.60 to 1.00</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> within one objective the loss is a good guide. An agent that may change the objective could lower the loss
+without learning better features, so the probe is the score.</p>
+<p><strong>Limits:</strong> very short runs, and only four of them per λ.</p>
+<h2 id="2-which-gpu-and-model-size-suit-a-five-minute-run">2. Which GPU and model size suit a five-minute run?</h2>
+<ul>
+<li><strong>Script:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/gpu_bench.py"><code>tools/gpu_bench.py</code></a></li>
+<li><strong>Settings:</strong> <code>WIDTH</code>, <code>STEM_STRIDE</code> and <code>BATCH_SIZE</code> as in the table, 300 seconds, one seed</li>
+<li><strong>Command:</strong> <code>uv run tools/gpu_bench.py --max-usd 2 --budget 300 --only 1 2 3</code></li>
+<li><strong>Data:</strong> the comment at the top of <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/experiment/train_a10.py"><code>experiment/train_a10.py</code></a></li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th><code>WIDTH</code></th>
+<th><code>STEM_STRIDE</code></th>
+<th><code>BATCH_SIZE</code></th>
+<th>Images per second</th>
+<th>Accuracy</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>32</td>
+<td>2</td>
+<td>512</td>
+<td>54,989</td>
+<td>74.23%</td>
+</tr>
+<tr>
+<td><strong>64</strong></td>
+<td><strong>1</strong></td>
+<td><strong>256</strong></td>
+<td><strong>10,006</strong></td>
+<td><strong>78.70%</strong></td>
+</tr>
+<tr>
+<td>64</td>
+<td>1</td>
+<td>512</td>
+<td>10,264</td>
+<td>75.75%</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> the middle row became the baseline, <code>train_a10.py</code>.</p>
+<p><strong>Limits:</strong> width 128 was only tried for 30 seconds, too short to judge its accuracy. Question 7 makes up for that.</p>
+<h2 id="3-how-noisy-is-one-run-and-which-gains-can-the-keep-rule-find">3. How noisy is one run, and which gains can the keep rule find?</h2>
+<ul>
+<li><strong>Scripts:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/src/auto_research_jepa/research/loop.py"><code>jepa-loop</code></a> for the noise,
+<a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/simulate_keep_rule.py"><code>tools/simulate_keep_rule.py</code></a> for the rule in
+<a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/src/auto_research_jepa/research/keep_rule.py"><code>keep_rule.py</code></a></li>
+<li><strong>Settings:</strong> ten seeds of <code>train_a10.py</code>. Rule: <code>SCREEN_SE = 0</code>, <code>STOP_SE = 0.5</code>, <code>CONFIRM_SEEDS = 4</code>.</li>
+<li><strong>Commands:</strong> <code>uv run jepa-loop --tag gpu1 --modal --gpu A10 --max-usd 3 --experiments 0 --baseline experiment/train_a10.py</code>,
+then <code>uv run tools/simulate_keep_rule.py --sd 0.18</code></li>
+</ul>
+<p>One seed has a standard deviation of 0.18 points (range 78.4% to 79.1%). In the simulation at that noise:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>True gain of an idea</th>
+<th>Kept</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>−0.5 points</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>none</td>
+<td>25%</td>
+</tr>
+<tr>
+<td>+0.5 points</td>
+<td>99%</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> gains of half a point are found reliably, but one in four useless ideas is kept as well.</p>
+<p><strong>Limits:</strong> over all versions with several seeds the noise is 0.27 points, larger than the rule assumes. More seeds do not remove
+the error from always using the same 10,000 validation images.</p>
+<h2 id="4-can-an-agent-improve-the-baseline">4. Can an agent improve the baseline?</h2>
+<ul>
+<li><strong>Script:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/src/auto_research_jepa/research/cli.py"><code>jepa-loop</code></a>, with the instructions in
+<a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/experiment/program.md"><code>experiment/program.md</code></a></li>
+<li><strong>Settings:</strong> run <code>gpu1</code>, 300 seconds per run, 10 baseline seeds, recheck every 5 experiments, start from <code>train_a10.py</code></li>
+<li><strong>Command:</strong> <code>uv run jepa-loop --tag gpu1 --modal --gpu A10 --max-usd &lt;limit&gt; --resume --experiments &lt;number&gt;</code>. The record
+keeps the settings above, not the limit, the number per session or the agent options.</li>
+<li><strong>Data:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/LEADERBOARD.md"><code>LEADERBOARD.md</code></a> and <a href="results.html"><code>results.html</code></a> have all 35 ideas with hypothesis, gain and
+code. The full record, <code>runs/gpu1/</code>, is not in git.</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Accuracy</th>
+<th>Seeds</th>
+<th>Parameters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Baseline, <code>exp_000</code></td>
+<td>78.76%</td>
+<td>10</td>
+<td>1.2 million</td>
+</tr>
+<tr>
+<td>Winner, <code>exp_034</code></td>
+<td>88.49%</td>
+<td>4</td>
+<td>8.4 million</td>
+</tr>
+</tbody>
+</table></div>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Type of change</th>
+<th>Ideas kept</th>
+<th>Gain in points</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Architecture</td>
+<td>5 of 11</td>
+<td>+3.54</td>
+</tr>
+<tr>
+<td>Optimizer</td>
+<td>1 of 5</td>
+<td>+2.68</td>
+</tr>
+<tr>
+<td>Views and resolution</td>
+<td>2 of 8</td>
+<td>+1.88</td>
+</tr>
+<tr>
+<td>Batch norm recalibration</td>
+<td>1 of 1</td>
+<td>+0.91</td>
+</tr>
+<tr>
+<td>Objective and projector</td>
+<td>2 of 10</td>
+<td>+0.72</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> yes, by 9.7 points. <a href="implementation.html#winner">Section 14 of the code walkthrough</a> explains the winner.</p>
+<p><strong>Limits:</strong> one loop is one sample. The winners were chosen on the same images that score them, so 88.49% is probably a little too
+high. There is no comparison with random search, so this does not show that the agent was needed.</p>
+<h2 id="5-are-the-changes-it-found-new">5. Are the changes it found new?</h2>
+<ul>
+<li><strong>Method:</strong> a targeted literature search on 1 January 2027, no script. Key passages were checked in the papers themselves for
+the sources marked *.</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Change</th>
+<th>Gain</th>
+<th>Earlier work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Muon instead of AdamW</td>
+<td>+2.68</td>
+<td>Used <a href="https://arxiv.org/abs/2612.06223">with SIGReg on video</a><em>, and for <a href="https://arxiv.org/abs/2605.24770">masked autoencoders</a></em></td>
+</tr>
+<tr>
+<td>Train at 24 × 24, probe at 32 × 32</td>
+<td>+1.13</td>
+<td><a href="https://arxiv.org/abs/1906.06423">FixRes</a>* for supervised training, <a href="https://arxiv.org/abs/2103.13559">S3L</a>* for low-resolution pretraining</td>
+</tr>
+<tr>
+<td>Fourth stage, blocks moved to low resolution</td>
+<td>+1.05, +0.96</td>
+<td>Standard ResNet design</td>
+</tr>
+<tr>
+<td>Batch norm recalibration</td>
+<td>+0.91</td>
+<td>FixRes* adapts batch norm too. <a href="https://arxiv.org/abs/2010.07810">Two</a>* <a href="https://arxiv.org/abs/2105.07576">papers</a>* report no benefit from clean images.</td>
+</tr>
+<tr>
+<td>GELU</td>
+<td>+0.82</td>
+<td>Widely used</td>
+</tr>
+<tr>
+<td>Four views</td>
+<td>+0.75</td>
+<td><a href="https://arxiv.org/abs/2511.08544">LeJEPA</a>* itself, <a href="https://arxiv.org/abs/2304.03977">EMP-SSL</a>*</td>
+</tr>
+<tr>
+<td>Smaller λ, twice</td>
+<td>+0.56, +0.16</td>
+<td>Inside the range LeJEPA* tested</td>
+</tr>
+<tr>
+<td>Pooled shortcut, later stride</td>
+<td>+0.47, +0.25</td>
+<td>ResNet-D and, for another block type, ResNet-B in <a href="https://arxiv.org/abs/1812.01187">Bag of Tricks</a></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> none is a new idea. For Muon, the change of resolution and the recalibration we found no test in exactly this
+setting: a self-supervised convolutional network scored with a linear probe.</p>
+<p><strong>Limits:</strong> not finding something does not prove that it does not exist.</p>
+<h2 id="6-why-does-recalibrating-batch-norm-help">6. Why does recalibrating batch norm help?</h2>
+<ul>
+<li><strong>Script:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/bn_recalibration.py"><code>tools/bn_recalibration.py</code></a></li>
+<li><strong>Settings:</strong> the winner's code with <code>TRAIN_SIZE</code> 24 and 32, seeds 100 to 104. Every trained encoder is probed five times with
+the same weights and different batch norm statistics, from 40 batches of 500 images.</li>
+<li><strong>Command:</strong> <code>uv run tools/bn_recalibration.py --max-usd 6.5 --seeds 5</code></li>
+<li><strong>Data:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/results/bn_recalibration.json"><code>results/bn_recalibration.json</code></a></li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Statistics from</th>
+<th>Trained at 24 × 24</th>
+<th>Trained at 32 × 32</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Training, unchanged</td>
+<td>87.95%</td>
+<td>86.30%</td>
+</tr>
+<tr>
+<td>Augmented views, training size</td>
+<td>−0.03 ± 0.03</td>
+<td>+0.03 ± 0.03</td>
+</tr>
+<tr>
+<td>Augmented views, 32 × 32</td>
+<td>+0.02 ± 0.06</td>
+<td>0.00 ± 0.02</td>
+</tr>
+<tr>
+<td>Clean images, training size</td>
+<td><strong>+0.76 ± 0.12</strong></td>
+<td>−0.11 ± 0.12</td>
+</tr>
+<tr>
+<td>Clean images, 32 × 32, as in the winner</td>
+<td><strong>+0.77 ± 0.13</strong></td>
+<td>−0.11 ± 0.12</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> the gain comes from clean instead of augmented images. Their size makes no difference, which contradicts the first
+explanation (FixRes). Only the encoder trained on small crops benefits. The winner stays as it is.</p>
+<p><strong>Limits:</strong> why the 32 × 32 encoder does not benefit is open. One dataset and one architecture.</p>
+<h2 id="7-is-the-winner-better-only-because-it-is-larger">7. Is the winner better only because it is larger?</h2>
+<ul>
+<li><strong>Why it matters:</strong> the winner has seven times the parameters of the baseline and gives the probe 512 features instead of 256.</li>
+<li><strong>Script:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/run_variant.py"><code>tools/run_variant.py</code></a>, which trains <code>train_a10.py</code></li>
+<li><strong>Settings:</strong> <code>WIDTH=128</code> instead of 64, nothing else changed: 4.9 million parameters, 512 features. Seeds 0 to 4, all counted.</li>
+<li><strong>Command:</strong> <code>uv run tools/run_variant.py --max-usd 10 --name wide_baseline --set WIDTH=128</code></li>
+<li><strong>Data:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/results/wide_baseline.json"><code>results/wide_baseline.json</code></a></li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Accuracy</th>
+<th>Seeds</th>
+<th>Parameters</th>
+<th>Steps</th>
+<th>Passes over the images</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Baseline</td>
+<td>78.76% ± 0.06</td>
+<td>10</td>
+<td>1.2 million</td>
+<td>11,700</td>
+<td>75</td>
+</tr>
+<tr>
+<td>Baseline with <code>WIDTH=128</code></td>
+<td>78.19% ± 0.15</td>
+<td>5</td>
+<td>4.9 million</td>
+<td>5,050</td>
+<td>32</td>
+</tr>
+<tr>
+<td>Winner</td>
+<td>88.49% ± 0.04</td>
+<td>4</td>
+<td>8.4 million</td>
+<td>10,350</td>
+<td>33</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> no, width alone does not explain it. Four times the parameters and the same number of features as the winner
+do not help in five minutes. Too little training does not explain the gap to the winner either, which sees each image about
+as often, although in four views instead of two.</p>
+<p><strong>Limits:</strong> larger models usually need longer training, so the wide baseline may still catch up in 80 minutes. Question 8 tests that.
+It is also smaller than the winner, because the probe accepts no more than 512 features.</p>
+<h2 id="8-does-the-gain-hold-with-longer-training-and-on-the-test-images">8. Does the gain hold with longer training and on the test images?</h2>
+<ul>
+<li><strong>Script:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/tools/confirm_winner.py"><code>tools/confirm_winner.py</code></a></li>
+<li><strong>Settings:</strong> winner, baseline and the wide baseline of question 7, <code>--budget 4800</code> (80 minutes), <code>--probes 40</code>, <code>--patience 0.25</code>, <code>--seed 0</code>. Training stops after
+20 minutes without a better validation score. The best checkpoint on the validation images is scored once on the test images.</li>
+<li><strong>Commands:</strong> <code>uv run tools/confirm_winner.py --max-usd 6.5</code>, then
+<code>uv run tools/confirm_winner.py --max-usd 10 --control wide_baseline --set WIDTH=128</code></li>
+<li><strong>Data:</strong> <a href="https://github.com/o1iv3r/auto-research-jepa/tree/main/results/confirm-80min/"><code>results/confirm-80min/</code></a>, written by the script: scores, curves, code and weights of each encoder</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Test</th>
+<th>Validation, same checkpoint</th>
+<th>Best after</th>
+<th>Seeds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Baseline</td>
+<td>86.06%</td>
+<td>86.69%</td>
+<td>66 minutes</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Winner</td>
+<td><strong>91.18%</strong></td>
+<td>91.89%</td>
+<td>66 minutes</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Wide baseline</td>
+<td>running</td>
+<td></td>
+<td></td>
+<td>1</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Answer:</strong> yes, by 5.1 points on the test images, with a standard error of at most 0.45 from the choice of images. The lead is
+about half as large as after five minutes (9.7 points on the validation images), so a good part of the gain is faster
+learning. Early stopping never triggered. Both versions were best after 66 minutes and did not improve in the last 14; the winner fell
+from 91.9% to 91.3% on the validation images.</p>
+<p>Validation is 0.6 to 0.7 points above test for both versions. Part of that is expected, since the checkpoint was the best of about
+40 on those images. It is no larger for the winner, so there is no sign that the loop fitted them in particular.</p>
+<p>The wide baseline was added before any test score was known. The curves are in <a href="results.html"><code>results.html</code></a>.</p>
+<p><strong>Limits:</strong> one seed each, so the spread between seeds is unknown at this length. No version was tuned for longer training.</p>
+<h2 id="9-does-the-gain-carry-over-to-cifar-100">9. Does the gain carry over to CIFAR-100?</h2>
+<p><strong>Planned, not started.</strong> The full plan is in <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/TODO.md">TODO.md</a>: winner, baseline and, depending on question 7, the wide baseline. Fixed training
+time instead of early stopping, because without validation images the stopping point would be chosen on the test images.</p>
+</main></body></html>

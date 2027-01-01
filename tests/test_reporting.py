@@ -67,11 +67,6 @@ def test_results_page_uses_the_notes_and_escapes_text(finished_loop):
     assert entries[2]["type"] == results_page.UNSORTED
 
 
-def test_results_page_leaves_out_the_dry_run(finished_loop):
-    state = finished_loop.record.state
-    assert [r["tag"] for r in page_data(results_page.render({"dryrun-cpu": state, "t": state}, {}))["runs"]] == ["t"]
-
-
 def test_every_note_names_a_type_with_a_colour():
     notes = json.loads((ROOT / "results" / "idea_notes.json").read_text())
     page = results_page.TEMPLATE.read_text()
@@ -97,13 +92,6 @@ def test_mlflow_gets_each_experiment_once(finished_loop, tmp_path):
     assert [(m.step, m.value) for m in curve] == [(50, 0.5), (100, 0.25)]
     assert {f.path for f in client.list_artifacts(good.info.run_id)} == {"train.py", "change.diff", "seed0.log"}
     assert runs["exp_004"].info.status == "FAILED"
-
-
-def test_records_of_the_old_rule_are_still_readable():
-    state = json.loads((ROOT / "results" / "dryrun-cpu" / "runs.json").read_text())
-    judged = leaderboard.judge(state)
-    assert [e["verdict"] for e in judged] == ["baseline", "no clear difference", "kept", "no clear difference", "kept"]
-    assert sum(e["complete"] for e in judged) == 4
 
 
 def test_results_page_shows_the_final_check_once_both_sides_exist(finished_loop, tmp_path):

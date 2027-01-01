@@ -1,27 +1,33 @@
-# To do: if the study is extended, in this order
+# To do: does the gain carry over to CIFAR-100?
 
-The best version after a loop is a hypothesis: it won at five minutes, on small images, after many
-attempts. Steps marked with * need new code.
+Plan from 1 January 2027, not started. It tests whether the recipe also works with 100 classes. It does not test harder images:
+size and kind of the photos are the same as in CIFAR-10. STL-10 or Tiny ImageNet would be the step after that.
 
-- [ ] **Run the agent against random search*,** with the same number of training runs for both. This is the
-      test of the whole idea.
-- [ ] **Confirm the winner.** Run winner and baseline with about ten new seeds each and score them on the
-      test images, once. Tune the baseline with a similar budget first, or the comparison is unfair.
-      `jepa-run --split test` does this on a local GPU or CPU, after `uv run jepa-prepare`; scoring the test images on Modal* is missing.
-- [ ] **Find the cause.** Take the kept changes out one at a time to see which ones carry the gain.
-- [ ] **Scale one thing at a time.** Train longer (5, 20, 80 minutes; Modal runs are capped at 10 minutes by
-      `MAX_BUDGET` in `cloud/modal_runner.py`, and its time limits have to grow with it), then use a larger model.
-      Retune basics such as the learning rate for both sides. What counts is whether the gap to the
-      baseline holds, grows or vanishes.
-- [ ] **Repeat the whole loop** from the same start at least three times. One loop is one sample, however
-      many experiments it contains.
-- [ ] **Only then change the task*:** harder data such as CIFAR-100 and ImageNet-100, predicting hidden
-      parts of an image, or video. CIFAR-10 is not too easy at the start: the A10 baseline has 78.7% after about
-      75 epochs (one seed), EB-JEPA reports 91% with a ResNet-18 after 300. Move on earlier if the noise of one seed
-      is well above 1 point, or if the best is close to 90% and changes are rarely kept. CIFAR-100 is the cheapest
-      step: same image size and number of images, but it changes `benchmark/`, so scores start over. Harder data
-      does not show whether a gain is a new idea or ordinary tuning; the steps above do.
-- [ ] **Publish** the benchmark, the code and the full log, including what failed. If a change survives
-      scaling, propose it to the LeJEPA project.
+**Success, fixed in advance:** after 80 minutes the winner beats every baseline that was run by more than 2 points on the test images.
 
-The assumptions behind this list are in the last chapter of [`docs/index.html`](docs/index.html).
+## Before the runs
+
+- [ ] Look at the 80-minute run of the wide baseline on CIFAR-10 (`results/confirm-80min/`). If it is no better than the normal
+      baseline, drop it here. That saves about $2.80.
+- [ ] Write a loader and a probe for 100 classes in new files. `benchmark/` is fixed to 10 classes and stays as it is.
+- [ ] Use the official split: 50,000 training and 10,000 test images, no validation set.
+- [ ] Fix the training time in advance and score only the final model, once. No early stopping: without validation images the
+      stopping point would be chosen on the test images.
+- [ ] Keep all settings of winner and baselines as they are on CIFAR-10. No tuning.
+
+## Runs on a Modal A10
+
+| Runs | Number | Estimated cost |
+|---|---|---|
+| Winner, baseline, wide baseline (`WIDTH=128`): 80 minutes, 1 seed each | 3 | $4.60 |
+| The same three: 20 minutes, 3 seeds each | 9 | $3.70 |
+| The CIFAR-10 encoders in `results/confirm-80min/`, probed on CIFAR-100 | 2 | under $0.10 |
+| **Total** | **14** | **about $8.50** |
+
+- The 20-minute runs measure the noise between seeds, and the step to 80 minutes shows whether there is still improvement.
+- The third row tests whether the features carry over, not only the recipe.
+- They can run in parallel, which takes 1.5 to 2 hours. Every run stays far below $10.
+
+## Afterwards
+
+- [ ] Add the result to [`docs/experiments.html`](docs/experiments.html), question 9, with the number of seeds.

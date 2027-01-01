@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Running it</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+</head><body>
+<nav class="site" aria-label="Site"><a href="index.html">Explainer</a><a href="methodology.html">Methodology</a><a href="experiments.html">Experiments</a><a href="results.html">Results</a><a href="implementation.html">Code walkthrough</a><a href="running.html" aria-current="page">Running it</a><a href="https://github.com/o1iv3r/auto-research-jepa/">GitHub</a></nav>
+<main>
+<h1>Running it</h1>
+<p>Install the project as described in the <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/README.md">README</a> first.</p>
+<h2 id="on-your-own-machine">On your own machine</h2>
+<pre><code>uv run jepa-prepare          # download CIFAR-10, about 145 MB
+uv run jepa-run              # train and score experiment/train.py once
+</code></pre>
+<p><code>uv sync</code> installs the CPU build of PyTorch. For a local NVIDIA GPU run <code>uv sync --no-group cpu --group gpu</code> and add <code>--no-sync</code> to
+every <code>uv run</code>, which would otherwise switch back.</p>
+<p><code>jepa-run --set LR=1e-3</code> changes a setting, <code>--target 0.60</code> also reports the time to that accuracy, and <code>--split test</code> scores the
+test images. Use the last one only for a final check.</p>
+<h2 id="the-agent">The agent</h2>
+<p><strong>With your Claude subscription,</strong> the default. Install <a href="https://code.claude.com/docs/en/setup">Claude Code</a>, run <code>claude</code> once to log in, then:</p>
+<pre><code>uv run jepa-loop --tag first --experiments 10
+</code></pre>
+<p>This draws from your plan's <a href="https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan">usage limits</a>.
+On a machine without a browser, run <code>claude setup-token</code> elsewhere and set the result as <code>CLAUDE_CODE_OAUTH_TOKEN</code>. The loop
+hides <code>ANTHROPIC_API_KEY</code> from this agent, because Claude Code would otherwise bill the key.</p>
+<p><strong>With an API key,</strong> one call per experiment:</p>
+<pre><code>export ANTHROPIC_API_KEY=...
+uv run jepa-loop --tag first-api --agent api --experiments 10
+</code></pre>
+<p><strong>With your own idea,</strong> judged by the same rule:</p>
+<pre><code>uv run jepa-loop --tag first --proposal experiment/my_train.py --title &quot;wider stem&quot;
+</code></pre>
+<h2 id="training-on-a-modal-gpu">Training on a Modal GPU</h2>
+<p>The agent stays on your machine, only the training runs on <a href="https://modal.com">Modal</a>. Two independent limits protect your budget:</p>
+<ol>
+<li><strong>Modal's own cap.</strong> Set a Workspace budget at <a href="https://modal.com/settings/usage">Usage &amp; Billing</a> before the first run. It holds even
+if the code here is wrong.</li>
+<li><strong>The loop's limit,</strong> <code>--max-usd</code>. It covers everything in a calendar month. Each run is booked at its worst case before it starts
+and corrected afterwards. If the next step could pass the limit, the loop stops.</li>
+</ol>
+<p>Then connect Modal, measure the baseline and let the agent work:</p>
+<pre><code>uv run modal setup
+uv run jepa-loop --tag gpu --modal --gpu A10 --max-usd 3 --experiments 0 --baseline experiment/train_a10.py
+uv run jepa-loop --tag gpu --modal --gpu A10 --max-usd 20 --experiments 10 --resume
+</code></pre>
+<ul>
+<li><strong>Cost.</strong> A five-minute run costs about $0.10. The ten baseline runs cost about $1. The worst case booked per run is $0.48 on an A10
+and $0.38 on an L4.</li>
+<li><strong>Parallel runs.</strong> Runs that do not depend on each other may go at the same time. Each open run is booked at its worst case, so
+the limit needs room for all of them. Never run two loops on the same tag.</li>
+<li><strong>Another GPU or model size.</strong> <code>uv run tools/gpu_bench.py --max-usd 2</code> compares them.</li>
+<li><strong>No free GPU.</strong> Waiting is not charged. After 25 minutes the command stops.</li>
+<li><strong>The spending record</strong> is <code>runs/modal_spend.json</code>. Deleting it resets the loop's limit, not Modal's.</li>
+</ul>
+<h2 id="stopping-and-resuming">Stopping and resuming</h2>
+<pre><code>uv run jepa-loop --tag gpu --resume --experiments 10
+</code></pre>
+<p>The record is saved after every training run. After Ctrl-C, a crash or a spending limit, <code>--resume</code> finishes the experiment that was under
+way and repeats only the run that was cut off. Use the same settings as before, or the scores are not comparable.</p>
+<h2 id="results">Results</h2>
+<p>Everything about a run is in <code>runs/&lt;tag&gt;/</code>: <code>runs.json</code> is the full record, <code>exp_NNN/</code> has the code and logs, <code>best/train.py</code> is the
+best version. After every experiment the loop rewrites <a href="https://github.com/o1iv3r/auto-research-jepa/blob/main/LEADERBOARD.md"><code>LEADERBOARD.md</code></a> and <a href="results.html">the results page</a>.</p>
+<p><code>runs/</code> is not in git. To share a run, copy its record and commit it:</p>
+<pre><code>uv run jepa-leaderboard --publish gpu
+</code></pre>
+<p>The results page takes the type and short name of each idea from <code>results/idea_notes.json</code>, which is edited by hand.</p>
+<p><strong>Loss curves</strong> are in MLflow, which is optional and local:</p>
+<pre><code>uv run --extra mlflow jepa-loop --tag gpu --resume --mlflow
+uv run --extra mlflow jepa-mlflow --tag gpu                     # or add a finished run
+uv run --extra mlflow mlflow ui --backend-store-uri sqlite:///runs/mlflow.db
+</code></pre>
+</main></body></html>

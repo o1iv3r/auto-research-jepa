@@ -19,26 +19,10 @@ from auto_research_jepa.research.keep_rule import CONFIRM_SEEDS, mean
 TOP = 10
 
 
-def upgrade(state):
-    """Records from before the keep rule used measured noise lack a few fields. Fill them in."""
-    best = None
-    for e in state["experiments"]:
-        if "score" in e:
-            return state
-        e["score"] = mean([r["val_acc"] for r in e["runs"]]) if e["runs"] else None
-        e["parent"] = best["exp"] if best else None
-        e["gain"] = e["score"] - best["score"] if best and e["runs"] else None
-        for r in e["runs"]:
-            r["role"] = "confirm"  # the old rule used all seeds alike
-        if e["status"] in ("baseline", "keep"):
-            best = e
-    return state
-
-
 def verdict(state, entry):
     """The status in words."""
     if entry["status"] == "discard":
-        noise = state.get("noise_sd") or state["config"].get("min_delta", 0)
+        noise = state.get("noise_sd") or 0
         return "no clear difference" if entry["gain"] > -noise else "worse"
     return {
         "baseline": "baseline",
@@ -54,10 +38,9 @@ def judge(state):
     All finished experiments with a verdict, the uncertainty of the score, and whether they had
     enough seeds to be ranked.
     """
-    full = state["config"].get("seeds", CONFIRM_SEEDS)
     sd = state.get("noise_sd")
     judged = []
-    for e in upgrade(state)["experiments"]:
+    for e in state["experiments"]:
         if e["status"] == "running":
             continue
         fresh = sum(r["role"] != "screen" for r in e["runs"])
@@ -66,7 +49,7 @@ def judge(state):
                 **e,
                 "verdict": verdict(state, e),
                 "fresh": fresh,
-                "complete": fresh >= full or e["status"] == "baseline",
+                "complete": fresh >= CONFIRM_SEEDS or e["status"] == "baseline",
                 "error": sd / math.sqrt(fresh) if sd and fresh else None,
             }
         )
@@ -192,11 +175,6 @@ def render(records):
         "**±** is the standard error. **Gain** is in percentage points against the version the change was "
         "built on, the best at that time. Runs are only ranked together if hardware and time budget match."
     )
-    if any(not s.get("noise_sd") for s in records.values()):
-        intro += (
-            " Runs without a noise figure were decided by an older rule: two seeds, both counted, "
-            "and a fixed threshold."
-        )
     return "\n\n".join([intro, *(section(k, v) for k, v in sorted(groups.items()))]) + "\n"
 
 
